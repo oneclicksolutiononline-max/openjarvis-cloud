@@ -5,6 +5,7 @@ import { identify, requireOwner, deviceCookie, setupCodeMatches } from '../lib/a
 import { config, voiceFor } from '../lib/config.js';
 import { budgetStatus } from '../lib/budget.js';
 import { integrationStatus, onlineAgent } from '../lib/tools.js';
+import { newChallenge, register, verifyUnlock, removeCredential } from '../lib/webauthn.js';
 
 export default async function handler(req, res) {
   const cfg = config();
@@ -54,6 +55,13 @@ export default async function handler(req, res) {
 
   const who = await requireOwner(req, res, store, json);
   if (!who) return;
+  if (body.action === 'bio-challenge') return json(res, 200, { challenge: await newChallenge(store), rpId: String(req.headers.host).replace(/:\d+$/, '') });
+  if (body.action === 'bio-register' || body.action === 'bio-verify') {
+    const result = body.action === 'bio-register' ? await register(store, body, req.headers.host) : await verifyUnlock(store, body, req.headers.host);
+    if (body.action === 'bio-register' || result.error) await store.log('security', body.action === 'bio-register' ? (result.ok ? 'Biometric unlock enabled on a device' : 'Biometric setup failed') : 'Biometric unlock failed: ' + result.error, { risk: 'notify', status: result.ok ? 'done' : 'failed', deviceId: who.id });
+    return json(res, result.ok ? 200 : 403, result);
+  }
+  if (body.action === 'bio-remove' && typeof body.id === 'string') { await removeCredential(store, body.id); await store.log('security', 'Biometric unlock removed from a device', { risk: 'notify', deviceId: who.id }); return json(res, 200, { removed: true }); }
   if (body.action === 'pair-code') {
     const role = body.role === 'agent' ? 'agent' : 'owner';
     const code = await store.createPairCode(role);
