@@ -296,6 +296,11 @@ const panels = {
     for (const t of themes) seg.append(el('button', { textContent: t === 'system' ? 'System' : t[0].toUpperCase() + t.slice(1), ariaPressed: String(document.documentElement.dataset.theme === t), onclick: () => { applyTheme(t); renderPanel('settings'); } }));
     body.append(seg);
 
+    body.append(el('h3', { textContent: 'Security' }));
+    const canBio = await bio.supported();
+    const lockSwitch = el('input', { type: 'checkbox', checked: !!bio.id, disabled: !canBio && !bio.id, onchange: async () => { try { if (lockSwitch.checked) { await bio.enable(); toast('Biometric lock is on for this device.', 3500); } else { await bio.disable(); toast('Biometric lock removed from this device.', 3500); } } catch (error) { lockSwitch.checked = !!bio.id; toast(error.name === 'NotAllowedError' ? 'Cancelled.' : (error.message || 'Could not change the lock.')); } } });
+    body.append(el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Lock JARVIS with fingerprint, face or device PIN' }), el('span', { className: 'sub', textContent: canBio || bio.id ? 'Asked when the app opens and after 5 minutes away. Set per device.' : 'This device or browser has no built-in biometric unlock.' })), lockSwitch));
+
     body.append(el('h3', { textContent: 'Intelligence' }));
     const web = el('input', { type: 'checkbox', checked: s.settings.webSearch, onchange: async () => { try { await http.post('/api/session', { action: 'settings', webSearch: web.checked }); toast('Automatic web search ' + (web.checked ? 'on' : 'off') + ' on all your devices.', 2600); await refreshSession(); } catch (error) { web.checked = !web.checked; toast(error.message); } } });
     body.append(el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Automatic web search and deep research' }), el('span', { className: 'sub', textContent: 'JARVIS decides when to look things up. Saved for every device.' })), web));
@@ -339,6 +344,40 @@ $('open-menu').addEventListener('click', openSheet); $('close-menu').addEventLis
 document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) renderPanel(b.dataset.tab); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else if (state.busy || voice?.speaking) { interrupt(); setPhase(restingPhase()); } } });
 
+// ---- biometric app lock (fingerprint / face / Windows Hello) -------------------------------------------
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const bio = {
+  get id() { return localStorage.getItem('jarvis-bio'); },
+  async supported() { try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; } },
+  async enable() {
+    const { challenge, rpId } = await http.post('/api/session', { action: 'bio-challenge' });
+    const cred = await navigator.credentials.create({ publicKey: { challenge: unb64u(challenge), rp: { name: 'JARVIS', id: rpId }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'owner', displayName: 'JARVIS owner' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+    const key = cred.response.getPublicKey?.();
+    if (!key) throw new Error('This browser cannot export the device key.');
+    await http.post('/api/session', { action: 'bio-register', id: cred.id, publicKey: b64u(key), clientDataJSON: b64u(cred.response.clientDataJSON), name: navigator.userAgentData?.platform || navigator.platform || 'Device' });
+    localStorage.setItem('jarvis-bio', cred.id);
+  },
+  async disable() { const id = bio.id; localStorage.removeItem('jarvis-bio'); if (id) await http.post('/api/session', { action: 'bio-remove', id }).catch(() => {}); },
+  async unlock() {
+    const { challenge, rpId } = await http.post('/api/session', { action: 'bio-challenge' });
+    const a = await navigator.credentials.get({ publicKey: { challenge: unb64u(challenge), rpId, allowCredentials: [{ type: 'public-key', id: unb64u(bio.id) }], userVerification: 'required', timeout: 60000 } });
+    await http.post('/api/session', { action: 'bio-verify', id: a.id, authenticatorData: b64u(a.response.authenticatorData), clientDataJSON: b64u(a.response.clientDataJSON), signature: b64u(a.response.signature) });
+  }
+};
+let hiddenAt = 0;
+function lock() {
+  interrupt(); voice?.stop(); stopScreen();
+  $('app').hidden = true; $('gate').hidden = false; $('pair-form').hidden = true; $('unlock').hidden = false;
+  $('gate-status').textContent = 'Locked. Use your fingerprint, face or device PIN.';
+}
+async function tryUnlock() {
+  try { await bio.unlock(); $('gate').hidden = true; $('unlock').hidden = true; $('app').hidden = false; if (voice?.settings.wake) voice.standby(); }
+  catch (error) { $('gate-status').textContent = error.name === 'NotAllowedError' ? 'Unlock was cancelled. Try again.' : (error.message || 'Unlock failed.'); }
+}
+$('unlock').addEventListener('click', tryUnlock);
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (bio.id && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000 && !$('app').hidden) lock(); });
+
 // ---- start ---------------------------------------------------------------------------------------------------
 $('pair-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -349,8 +388,9 @@ async function init() {
   try {
     const s = await http.get('/api/session');
     if (!s.authenticated) { $('gate-status').textContent = 'This device is not paired yet.'; $('pair-form').hidden = false; $('pair-code').focus(); return; }
-    state.session = s; $('gate').hidden = true; $('app').hidden = false;
-    setupVoice(); showHalt(!!s.halted); await refreshSession();
+    state.session = s;
+    setupVoice();
+    if (bio.id) lock(); else { $('gate').hidden = true; $('app').hidden = false; } showHalt(!!s.halted); await refreshSession();
     if (!s.apiReady) addMessage('error', 'Owner setup required: the Claude API key is not configured on the server.');
     setInterval(() => { if (!document.hidden) refreshSession(); }, 30000);
     const g = new URLSearchParams(location.search).get('google');
