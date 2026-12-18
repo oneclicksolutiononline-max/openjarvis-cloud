@@ -17,12 +17,13 @@ agent on the Windows laptop carries out approved actions.
 | Voice: pause tolerance, barge-in, sentence streaming, wake word standby, premium and free providers | Built; logic unit-tested. Needs testing with a real microphone and the ElevenLabs key. |
 | Screen understanding: browser screen share, photo fallback on phones, laptop screenshot via agent | Built; needs testing on real devices. |
 | Realtime push to the laptop (Postgres LISTEN/NOTIFY over one outbound stream), saved web-search switch, Cloudflare and Supabase read tools | Built and tested in-process. The push path has not yet run against Neon. |
-| Gmail, Calendar, WhatsApp, ERP, proactive briefings, biometric unlock | **Not built yet.** |
+| Gmail and Google Calendar (OAuth, encrypted token), reminders, WhatsApp drafts via the laptop, LION ERP read, a switch per integration | Built; tested against simulated Google. Needs the owner's OAuth client and a real run. |
+| Biometric unlock, background push notifications when the app is closed, WhatsApp sending by API | **Not built.** |
 
 ## Run locally
 
     npm install
-    npm test                                     # 29 tests
+    npm test                                     # 37 tests
     JARVIS_MOCK=1 JARVIS_AUTH_MODE=dev npm run dev   # interface with a scripted fake Claude
 
 The previous interface is kept at `/classic.html` and the previous endpoint `/api/jarvis` is untouched.

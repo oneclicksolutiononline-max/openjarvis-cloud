@@ -7,7 +7,7 @@ const YES = /^(हो|होय|हां|हाँ|हा|कर|करा|ठ�
 const NO = /^(नाही|नको|नहीं|मत करो|रद्द|थांब|no|nope|cancel|deny|stop|don'?t)[\s.!]*$/i;
 const PHASES = { idle: 'Ready', listening: 'Listening…', thinking: 'Thinking…', searching: 'Searching the web…', executing: 'Carrying out the action…', speaking: 'Speaking…', halted: 'Emergency Stop active' };
 
-const state = { session: null, conversationId: null, busy: false, abort: null, awaiting: false, halted: false, screen: null, photo: null, current: null };
+const state = { announced: new Set(), session: null, conversationId: null, busy: false, abort: null, awaiting: false, halted: false, screen: null, photo: null, current: null };
 const orb = createOrb($('orb-canvas'), $('wave'));
 let voice = null;
 
@@ -221,6 +221,14 @@ async function refreshSession() {
     $('chip-laptop').hidden = false; $('chip-laptop').classList.toggle('on', !!s.agent); $('chip-laptop').lastElementChild.textContent = s.agent ? 'Laptop online' : 'Laptop offline';
     $('chip-budget').hidden = !(s.budget.economy || s.budget.blocked); $('chip-budget').lastElementChild.textContent = s.budget.blocked ? 'Budget reached' : 'Economy mode';
     if (s.halted !== state.halted) showHalt(s.halted);
+    for (const r of s.reminders || []) {
+      if (state.announced.has(r.id)) continue;
+      state.announced.add(r.id);
+      addMessage('assistant', '⏰ ' + r.body);
+      toast('Reminder: ' + r.body, 12000);
+      if (voice && voice.settings.speak && !state.busy) { voice.beginReply(/[\u0900-\u097F]/.test(r.body) ? 'mr' : 'en'); voice.feed(r.body + '.'); voice.flush(); }
+      http.post('/api/session', { action: 'reminder-delivered', id: r.id }).catch(() => state.announced.delete(r.id));
+    }
   } catch { /* offline: keep last known state */ }
 }
 
@@ -306,7 +314,12 @@ const panels = {
     body.append(meter('Today', s.budget.dayUsd, s.budget.dailyLimit), meter('This month', s.budget.monthUsd, s.budget.monthlyLimit), el('p', { textContent: `Limits are set on the server (JARVIS_DAILY_USD, JARVIS_MONTHLY_USD). ${s.budget.searches} web searches this month.` }));
 
     body.append(el('h3', { textContent: 'Connections' }));
-    for (const i of s.integrations) body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: i.name }), i.connected ? null : el('span', { className: 'sub', textContent: 'Not connected. Needs ' + i.needs + ' on the server.' })), el('span', { className: 'tag ' + (i.connected ? 'on' : ''), textContent: i.connected ? 'connected' : 'off' })));
+    for (const i of s.integrations) {
+      if (i.id === 'web') continue; // has its own switch above
+      const toggle = i.connected && !i.fixed ? el('input', { type: 'checkbox', checked: i.enabled, ariaLabel: 'Enable ' + i.name, onchange: async () => { try { await http.post('/api/session', { action: 'settings', integration: i.id, enabled: toggle.checked }); toast(i.name + (toggle.checked ? ' enabled' : ' disabled') + ' on all your devices.', 2600); } catch (error) { toggle.checked = !toggle.checked; toast(error.message); } } }) : null;
+      const connect = i.id === 'google' && i.canConnect ? el('button', { className: 'link' + (i.connected ? ' danger' : ''), textContent: i.connected ? 'Disconnect' : 'Connect', onclick: async () => { if (!i.connected) { location.href = '/api/google?start'; return; } if (!confirm('Disconnect Google from JARVIS?')) return; await http.post('/api/google', { action: 'disconnect' }); renderPanel('settings'); } }) : null;
+      body.append(el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: i.name }), i.connected ? null : el('span', { className: 'sub', textContent: 'Not connected. Needs ' + i.needs + '.' })), connect, toggle || el('span', { className: 'tag ' + (i.connected ? 'on' : ''), textContent: i.connected ? 'connected' : 'off' })));
+    }
     body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Windows laptop agent' }), el('span', { className: 'sub', textContent: s.agent ? s.agent.name : 'Not connected. See Devices.' })), el('span', { className: 'tag ' + (s.agent ? 'on' : ''), textContent: s.agent ? 'online' : 'offline' })));
     body.append(el('p', { textContent: `Brain: ${s.models.main} · deep research: ${s.models.deep} · economy: ${s.models.fast}` }));
   }
@@ -340,6 +353,8 @@ async function init() {
     setupVoice(); showHalt(!!s.halted); await refreshSession();
     if (!s.apiReady) addMessage('error', 'Owner setup required: the Claude API key is not configured on the server.');
     setInterval(() => { if (!document.hidden) refreshSession(); }, 30000);
+    const g = new URLSearchParams(location.search).get('google');
+    if (g) { history.replaceState(null, '', '/'); toast({ connected: 'Google connected: Gmail and Calendar are ready.', declined: 'Google connection was cancelled.', expired: 'That Google sign-in expired. Try Connect again.', failed: 'Google connection failed. Check the OAuth client settings.' }[g] || '', 7000); }
   } catch (error) {
     // Until the JARVIS database is connected, keep the previous working app in use.
     if (error.data?.setup === 'database') { $('gate-status').textContent = 'The new JARVIS is waiting for its database. Opening the classic app…'; setTimeout(() => location.replace('/classic.html'), 1200); return; }

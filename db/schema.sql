@@ -85,3 +85,12 @@ create table if not exists kv (
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
+
+create table if not exists reminders (
+  id text primary key,
+  due_at timestamptz not null,
+  body text not null,
+  status text not null default 'pending' check (status in ('pending','delivered','cancelled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists reminders_due on reminders (status, due_at);

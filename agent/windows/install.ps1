@@ -4,7 +4,13 @@
 param([Parameter(Mandatory=$true)][string]$Server, [Parameter(Mandatory=$true)][string]$Code, [string]$Bypass = "", [switch]$NoScreen)
 $ErrorActionPreference = "Stop"
 $node = (Get-Command node -ErrorAction SilentlyContinue)
-if (-not $node) { Write-Host "Node.js is required. Install it with:  winget install OpenJS.NodeJS.LTS  then run this again." -ForegroundColor Yellow; exit 1 }
+if (-not $node) {
+  Write-Host "Node.js runtime not found. Installing it once with winget (no restart needed)..." -ForegroundColor Cyan
+  winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements
+  $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+  $node = (Get-Command node -ErrorAction SilentlyContinue)
+  if (-not $node) { Write-Host "Could not install Node.js automatically. Install it from https://nodejs.org (LTS) and run this again." -ForegroundColor Yellow; exit 1 }
+}
 $major = [int]((& node -p "process.versions.node.split('.')[0]"))
 if ($major -lt 22) { Write-Host "Node.js 22 or newer is required (found $major)." -ForegroundColor Yellow; exit 1 }
 $target = Join-Path $env:LOCALAPPDATA "JARVIS\agent"
