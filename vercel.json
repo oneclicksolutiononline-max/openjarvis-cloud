@@ -5,7 +5,7 @@
   "functions": {
     "api/jarvis.js": { "maxDuration": 60 },
     "api/brain.js": { "maxDuration": 300, "includeFiles": "db/**" },
-    "api/agent.js": { "maxDuration": 60, "includeFiles": "db/**" },
+    "api/agent.js": { "maxDuration": 300, "includeFiles": "db/**" },
     "api/voice.js": { "maxDuration": 60, "includeFiles": "db/**" },
     "api/session.js": { "maxDuration": 30, "includeFiles": "db/**" },
     "api/memory.js": { "maxDuration": 30, "includeFiles": "db/**" },

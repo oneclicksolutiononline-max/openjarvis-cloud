@@ -22,6 +22,7 @@ export default async function handler(req, res) {
       apiReady: !!cfg.anthropicKey, models: cfg.models, ownerName: cfg.ownerName || null,
       integrations: integrationStatus(cfg), agent: agent ? { id: agent.id, name: agent.name } : null,
       halted: !!(await store.getState('halt'))?.on,
+      settings: { webSearch: (await store.getState('settings'))?.webSearch !== false },
       voice: { provider: cfg.eleven.key && cfg.eleven.voiceId ? 'elevenlabs' : 'device', ttsLeft: Math.max(0, cfg.limits.ttsMonthlyChars - budget.monthTtsChars) },
       budget: { dayUsd: budget.dayUsd, monthUsd: budget.monthUsd, dailyLimit: budget.limits.dailyUsd, monthlyLimit: budget.limits.monthlyUsd, blocked: budget.blocked, economy: budget.economy, searches: budget.monthSearches }
     });
@@ -54,6 +55,12 @@ export default async function handler(req, res) {
     const code = await store.createPairCode(role);
     await store.log('pairing', `Created a ${role} pairing code`, { risk: 'notify', deviceId: who.id });
     return json(res, 200, { code, role, expiresInSeconds: 300 });
+  }
+  if (body.action === 'settings' && typeof body.webSearch === 'boolean') {
+    const settings = { ...((await store.getState('settings')) || {}), webSearch: body.webSearch };
+    await store.setState('settings', settings);
+    await store.log('settings', 'Automatic web search switched ' + (body.webSearch ? 'ON' : 'OFF'), { risk: 'notify', deviceId: who.id });
+    return json(res, 200, { settings });
   }
   if (body.action === 'revoke' && typeof body.id === 'string') {
     await store.revokeDevice(body.id);

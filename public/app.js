@@ -288,6 +288,10 @@ const panels = {
     for (const t of themes) seg.append(el('button', { textContent: t === 'system' ? 'System' : t[0].toUpperCase() + t.slice(1), ariaPressed: String(document.documentElement.dataset.theme === t), onclick: () => { applyTheme(t); renderPanel('settings'); } }));
     body.append(seg);
 
+    body.append(el('h3', { textContent: 'Intelligence' }));
+    const web = el('input', { type: 'checkbox', checked: s.settings.webSearch, onchange: async () => { try { await http.post('/api/session', { action: 'settings', webSearch: web.checked }); toast('Automatic web search ' + (web.checked ? 'on' : 'off') + ' on all your devices.', 2600); await refreshSession(); } catch (error) { web.checked = !web.checked; toast(error.message); } } });
+    body.append(el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Automatic web search and deep research' }), el('span', { className: 'sub', textContent: 'JARVIS decides when to look things up. Saved for every device.' })), web));
+
     body.append(el('h3', { textContent: 'Voice' }));
     const sw = (label, key, enabled = true, note = '') => { const input = el('input', { type: 'checkbox', checked: !!voice.settings[key], disabled: !enabled, onchange: () => { voice.set(key, input.checked); hint(); } }); return el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: label }), note ? el('span', { className: 'sub', textContent: note }) : null), input); };
     body.append(sw('Speak replies aloud', 'speak'));

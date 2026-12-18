@@ -15,6 +15,7 @@ export default async function handler(req, res) {
   if (body.action === 'stop') {
     await store.setState('halt', { on: true, at: new Date().toISOString(), by: who.id });
     await store.cancelAllCommands();
+    await store.notify('*');
     await store.log('emergency_stop', 'EMERGENCY STOP pressed: all actions cancelled', { risk: 'confirm', deviceId: who.id });
     return json(res, 200, { halted: true });
   }

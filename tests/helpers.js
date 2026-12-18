@@ -3,7 +3,7 @@ import { initStore, setStoreForTests } from '../lib/store.js';
 
 export async function freshStore() {
   const db = new PGlite();
-  const store = await initStore({ query: (t, p) => db.query(t, p), exec: (t) => db.exec(t), kind: 'pglite' });
+  const store = await initStore({ query: (t, p) => db.query(t, p), exec: (t) => db.exec(t), listen: (channel, onMessage) => db.listen(channel, onMessage), kind: 'pglite' });
   setStoreForTests(store);
   return store;
 }

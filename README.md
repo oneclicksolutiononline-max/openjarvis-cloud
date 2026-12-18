@@ -16,12 +16,13 @@ agent on the Windows laptop carries out approved actions.
 | New interface: orb, waveform, light/dark/system themes, responsive, foldable-aware | Built; checked in headless Chrome at phone, tablet and desktop sizes. |
 | Voice: pause tolerance, barge-in, sentence streaming, wake word standby, premium and free providers | Built; logic unit-tested. Needs testing with a real microphone and the ElevenLabs key. |
 | Screen understanding: browser screen share, photo fallback on phones, laptop screenshot via agent | Built; needs testing on real devices. |
-| Gmail, Calendar, Cloudflare, Supabase, WhatsApp, ERP, proactive briefings, biometric unlock, push channel for the agent | **Not built yet.** |
+| Realtime push to the laptop (Postgres LISTEN/NOTIFY over one outbound stream), saved web-search switch, Cloudflare and Supabase read tools | Built and tested in-process. The push path has not yet run against Neon. |
+| Gmail, Calendar, WhatsApp, ERP, proactive briefings, biometric unlock | **Not built yet.** |
 
 ## Run locally
 
     npm install
-    npm test                                     # 22 tests
+    npm test                                     # 25 tests
     JARVIS_MOCK=1 JARVIS_AUTH_MODE=dev npm run dev   # interface with a scripted fake Claude
 
 The previous interface is kept at `/classic.html` and the previous endpoint `/api/jarvis` is untouched.
