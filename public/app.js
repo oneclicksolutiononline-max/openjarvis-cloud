@@ -341,7 +341,9 @@ async function init() {
     if (!s.apiReady) addMessage('error', 'Owner setup required: the Claude API key is not configured on the server.');
     setInterval(() => { if (!document.hidden) refreshSession(); }, 30000);
   } catch (error) {
-    $('gate-status').textContent = error.data?.setup === 'database' ? 'Owner setup required: the JARVIS database is not connected yet.' : 'Could not connect. Check your connection and reload.';
+    // Until the JARVIS database is connected, keep the previous working app in use.
+    if (error.data?.setup === 'database') { $('gate-status').textContent = 'The new JARVIS is waiting for its database. Opening the classic app…'; setTimeout(() => location.replace('/classic.html'), 1200); return; }
+    $('gate-status').textContent = 'Could not connect. Check your connection and reload.';
   }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
