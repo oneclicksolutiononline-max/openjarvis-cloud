@@ -7,18 +7,18 @@
 </head>
 <body>
 <section id="login" class="login-screen">
-  <form id="login-form" class="login-card">
-    <div class="brand-mark"><span>J</span></div><h1>JARVIS</h1><p>Your private personal AI.</p>
-    <label for="password">Passphrase</label><input id="password" type="password" autocomplete="current-password" minlength="20" maxlength="512" required placeholder="Enter your passphrase">
-    <button type="submit" class="primary" id="login-button">Sign in</button><p id="login-status" class="status" role="status">Checking connection…</p>
-  </form>
+  <div class="login-card">
+    <div class="brand-mark"><span>J</span></div><h1>JARVIS</h1>
+    <p>Your private personal AI.</p>
+    <p id="login-status" class="status" role="status">Connecting to JARVIS…</p>
+  </div>
 </section>
 <main id="app" class="app" hidden>
   <aside class="sidebar">
     <div class="brand"><span class="mini-mark">J</span><div><strong>JARVIS</strong><small>Personal AI</small></div></div>
     <button id="new-chat" class="new-chat">＋ New chat</button>
     <div class="side-label">Conversations</div><nav id="history" aria-label="Chat history"></nav>
-    <div class="sidebar-bottom"><span class="status-dot"></span><span>Private workspace</span><button id="logout" class="plain">Sign out</button></div>
+    <div class="sidebar-bottom"><span class="status-dot"></span><span>Private workspace</span></div>
   </aside>
   <section class="workspace">
     <header class="topbar"><button id="menu" class="plain menu-button" aria-label="Show conversations" aria-expanded="false">☰</button><div><strong>Personal assistant</strong><span class="model" id="model"></span></div><span id="connection" class="connection">Connecting…</span></header>

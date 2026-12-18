@@ -1,28 +1,9 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-
-const MAX_AGE = 8 * 60 * 60;
 const MODEL_DEFAULT = 'claude-sonnet-5-5';
 const SYSTEM = 'You are JARVIS, a private voice-first personal assistant. Respond naturally in the language the user speaks (Marathi, Hindi, or English). Prefer concise spoken-friendly responses unless detailed help is asked for. Be accurate, admit uncertainty, and never claim to access devices, email, ERP, websites or execute real-world actions: no external action tools are connected yet. Explain important actions for the user to perform and do not ask for API keys or passwords in chat.';
-const hash = (s) => createHash('sha256').update(s).digest();
-const equal = (a, b) => timingSafeEqual(hash(a), hash(b));
-const configured = () => typeof process.env.JARVIS_PASSWORD === 'string' && process.env.JARVIS_PASSWORD.length >= 20;
+// This mode MUST only be enabled on a Vercel project with Deployment Protection
+// set to All Deployments. Vercel authenticates every request before this function.
+const configured = () => process.env.VERCEL === '1' && process.env.JARVIS_AUTH_MODE === 'vercel';
 const model = () => process.env.CLAUDE_MODEL?.trim() || MODEL_DEFAULT;
-const sign = (payload) => createHmac('sha256', hash('jarvis-session-v1:' + process.env.JARVIS_PASSWORD)).update(payload).digest('base64url');
-function cookie(token, seconds, req) {
-  const local = process.env.NODE_ENV !== 'production' && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '');
-  return 'jarvis_session=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (local ? '' : '; Secure');
-}
-function authenticated(req) {
-  if (!configured()) return false;
-  const token = String(req.headers.cookie || '').split(/;\s*/).find(v => v.startsWith('jarvis_session='))?.slice(15);
-  if (!token || token.length > 300) return false;
-  const parts = token.split('.');
-  if (parts.length !== 3) return false;
-  const [exp, nonce, sig] = parts;
-  const expires = Number(exp);
-  return Number.isSafeInteger(expires) && expires > Date.now()/1000 && expires < Date.now()/1000 + MAX_AGE + 5 &&
-    /^[a-f0-9]{32}$/.test(nonce) && equal(sig, sign(exp + '.' + nonce));
-}
 function response(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -62,22 +43,13 @@ export function validMessages(messages) {
   });
 }
 export default async function handler(req, res) {
-  if (req.method === 'GET') return response(res, 200, { authenticated: authenticated(req), configured: configured(), model: model(), apiReady: authenticated(req) && !!process.env.ANTHROPIC_API_KEY });
+  if (req.method === 'GET') return response(res, 200, { authenticated: configured(), configured: configured(), model: model(), apiReady: configured() && !!process.env.ANTHROPIC_API_KEY });
   if (req.method !== 'POST') { res.setHeader('Allow','GET, POST'); return response(res,405,{error:'Method not allowed'}); }
   if (!sameOrigin(req) || !String(req.headers['content-type'] || '').startsWith('application/json')) return response(res,403,{error:'Request rejected'});
-  if (!configured()) return response(res,503,{error:'Owner setup required in Vercel: set JARVIS_PASSWORD (at least 20 characters).'});
+  if (!configured()) return response(res,503,{error:'Owner setup required: enable Vercel Authentication for all deployments and configure JARVIS_AUTH_MODE.'});
   let body;
   try { body = await readBody(req); } catch { return response(res,400,{error:'Invalid request'}); }
   if (!body || typeof body !== 'object') return response(res,400,{error:'Invalid request'});
-  if (body.action === 'login') {
-    await new Promise(resolve => setTimeout(resolve, 700));
-    if (typeof body.password !== 'string' || body.password.length > 512 || !equal(body.password, process.env.JARVIS_PASSWORD)) return response(res,401,{error:'Incorrect passphrase'});
-    const payload = Math.floor(Date.now()/1000 + MAX_AGE) + '.' + randomBytes(16).toString('hex');
-    res.setHeader('Set-Cookie',cookie(payload + '.' + sign(payload),MAX_AGE,req));
-    return response(res,200,{authenticated:true,model:model(),apiReady:!!process.env.ANTHROPIC_API_KEY});
-  }
-  if (body.action === 'logout') { res.setHeader('Set-Cookie',cookie('',0,req)); return response(res,200,{authenticated:false}); }
-  if (!authenticated(req)) return response(res,401,{error:'Please sign in again.'});
   if (body.action !== 'chat' || !validMessages(body.messages)) return response(res,400,{error:'Invalid chat messages. Start a new chat or shorten your message.'});
   if (!process.env.ANTHROPIC_API_KEY) return response(res,503,{error:'Owner setup required: set ANTHROPIC_API_KEY in Vercel.'});
   try {

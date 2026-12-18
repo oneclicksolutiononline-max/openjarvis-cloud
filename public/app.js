@@ -45,20 +45,15 @@ function render(){
 function closeMenu(){document.querySelector('.sidebar').classList.remove('open');$('menu').setAttribute('aria-expanded','false');}
 $('menu').addEventListener('click',()=>{const opened=document.querySelector('.sidebar').classList.toggle('open');$('menu').setAttribute('aria-expanded',String(opened));});
 function showApp(result) {
-  authenticated=true;$('login').hidden=true;$('app').hidden=false;$('password').value='';
+  authenticated=true;$('login').hidden=true;$('app').hidden=false;
   $('model').textContent=result.model;$('connection').textContent=result.apiReady?'● Claude ready':'Setup required';$('connection').style.color=result.apiReady?'#96d8b6':'#f3c17e';
   loadChats();if(!SpeechRecognition){$('mic').disabled=true;setVoice('Voice unavailable','Use Chrome on Android or Windows, or type below.');}
 }
-function showLogin(message='Sign in to continue.'){
+function showLogin(message='Checking access…'){
   authenticated=false;stopVoice();chats=[];active=null;render();$('app').hidden=true;$('login').hidden=false;$('login-status').textContent=message;
 }
-async function init(){try{const status=await api();if(status.authenticated) showApp(status);else{$('login-status').textContent=status.configured?'Enter your private passphrase.':'Owner setup required. Add JARVIS_PASSWORD in Vercel and redeploy.';$('login-button').disabled=!status.configured;}}
-catch{$('login-status').textContent='Could not connect. Reload after checking deployment.';}}
-$('login-form').addEventListener('submit',async e=>{
-  e.preventDefault();$('login-button').disabled=true;$('login-status').textContent='Signing in…';
-  try{showApp(await api({action:'login',password:$('password').value}));}catch(e){$('login-status').textContent=e.message;}finally{$('login-button').disabled=false;$('password').value='';}
-});
-$('logout').addEventListener('click', async()=>{if(busy)return;try{await api({action:'logout'});showLogin();}catch(e){$('chat-status').textContent=e.message;}});
+async function init(){try{const status=await api();if(status.authenticated) showApp(status);else $('login-status').textContent='Owner setup required. Vercel Authentication must protect all deployments.';}
+catch{$('login-status').textContent='Could not connect. Reload after checking Vercel access.';}}
 $('new-chat').addEventListener('click',()=>{if(busy)return;stopVoice();active=null;render();closeMenu();$('input').value='';});
 function messageContext(messages){
   let chosen=[],length=0;
@@ -81,7 +76,7 @@ async function send(text, fromVoice=false){
   }catch(error){
     c.messages.pop();if(!c.messages.length){chats=chats.filter(item=>item.id!==c.id);active=null;}
     $('chat-status').textContent=error.message;$('input').value=text;render();voiceRun=false;
-    if(error.status===401)showLogin('Session expired. Sign in again.');
+    if(error.status===401)showLogin('Vercel session expired. Reload to authenticate.');
   }finally{busy=false;$('send').disabled=false;$('mic').disabled=!SpeechRecognition;}
   if(succeeded&&fromVoice&&voiceRun&&$('conversation').checked&&!speaking) scheduleListen();
 }

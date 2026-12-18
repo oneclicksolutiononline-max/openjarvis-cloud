@@ -4,22 +4,22 @@ Independent, lightweight cloud companion to the user's existing OpenJarvis Windo
 
 ## Vercel setup
 
-Import this private GitHub repository in Vercel. Set these project Environment Variables for Production and Preview, then redeploy:
+Import this private GitHub repository in Vercel. **First**, set Settings → Deployment Protection → Vercel Authentication → All Deployments. Do not create public exceptions or disable protection. This is the only authentication layer, and every request must be protected. Set these project Environment Variables for Production and Preview, then redeploy:
 
 - `ANTHROPIC_API_KEY`: your Anthropic API key. Sensitive, server-only.
-- `JARVIS_PASSWORD`: use a unique randomly generated passphrase of at least 20 characters. Sensitive, server-only.
+- `JARVIS_AUTH_MODE`: `vercel`. Only enable this when all deployment URLs (including production) are protected.
 - `CLAUDE_MODEL`: optional, defaults to the previously working `claude-sonnet-5-5`.
 
-Do not put secrets in GitHub, browser code, chat, or any NEXT_PUBLIC variable. Both the login and paid chat endpoint fail closed if setup is missing. Sessions use a signed HttpOnly cookie and expire after eight hours; changing the passphrase invalidates old sessions. For stronger production protection, enable Vercel Deployment Protection and centrally managed authentication/rate limits before sharing the app with others.
+Do not put secrets in GitHub or browser code. The backend refuses to operate unless running on Vercel with the explicit authentication mode. No separate JARVIS password is needed; Vercel controls access. Never share bypass links or disable the protection.
 
 ## Use
 
-Open the HTTPS URL on Android Chrome or Windows Chrome/Edge, sign in, choose Marathi/Hindi/English and tap the microphone. The final recognized phrase is submitted automatically. Speak replies uses the device voice. Conversation mode attempts to resume listening after a response, while the page is visible; browser support and voice availability vary. Audio recognition may be provided by the browser vendor. No always-listening wake word or background access.
+Open the HTTPS URL on Android Chrome or Windows Chrome/Edge, sign in to Vercel if prompted, choose Marathi/Hindi/English and tap the microphone. The final recognized phrase is submitted automatically. Speak replies uses the device voice. Conversation mode attempts to resume listening after a response, while the page is visible; browser support and voice availability vary. Audio recognition may be provided by the browser vendor. No always-listening wake word or background access.
 
-Chat history is saved in localStorage on the current browser only, not synced across devices. Do not use on shared computers: sign-out blocks API calls but does not wipe stored conversations. Use browser site-data controls to clear it. Claude receives chat context and API usage is billed separately from Claude Pro.
+Chat history is saved in localStorage on the current browser only, not synced across devices. Do not use on shared computers: Vercel sign-out does not wipe stored conversations. Use browser site-data controls to clear it. Claude receives chat context and API usage is billed separately from Claude Pro.
 
 Install from the browser's Add to Home Screen / Install App menu if supported. A network connection is required for chat. No ERP, email, desktop control or background tasks are connected in this version.
 
 ## Development
 
-Node.js 24+, no npm dependencies. Run `npm test`. Local server: set the environment variables then `npm run dev`, visit http://localhost:3000. The unit tests mock Claude; actual API and microphone must be verified using the deployed application.
+Node.js 24+, no npm dependencies. Run `npm test`. For local frontend development use the loopback-only dev server and mock API; the deployed API requires Vercel authentication. The unit tests mock Claude; actual API and microphone must be verified using the deployed application.
