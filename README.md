@@ -1,25 +1,44 @@
-# OpenJarvis Cloud — voice-first MVP
+# JARVIS v2 (development branch `jarvis-v2`)
 
-Independent, lightweight cloud companion to the user's existing OpenJarvis Windows installation. This is not a complete port of the upstream Python agents/scheduler/memory/desktop tools. It runs static UI + a Node.js Vercel Function, calls Claude directly, and uses device/browser speech recognition and speech synthesis.
+Voice-first personal AI operating assistant. Claude is the brain, Vercel hosts the app, a small
+agent on the Windows laptop carries out approved actions.
 
-## Vercel setup
+**Status: in development. Not deployed. `main` and the live site are unchanged.**
 
-Import this private GitHub repository in Vercel. **First**, set Settings → Deployment Protection → Vercel Authentication → All Deployments. Do not create public exceptions or disable protection. This is the only authentication layer, and every request must be protected. Set these project Environment Variables for Production and Preview, then redeploy:
+## What is in this branch
 
-- `ANTHROPIC_API_KEY`: your Anthropic API key. Sensitive, server-only.
-- `JARVIS_AUTH_MODE`: `vercel`. Only enable this when all deployment URLs (including production) are protected.
-- `CLAUDE_MODEL`: optional, defaults to the previously working `claude-sonnet-5-5`.
+| Area | State |
+|---|---|
+| Central brain (`lib/brain.js`): streaming, automatic tool choice, web search always on, deep research, economy mode | Built, covered by tests with a simulated Claude. Needs a run against the real API. |
+| Memory with view/edit/delete, synced history, activity log, Emergency Stop, configurable spend limits | Built and tested against real Postgres (in-process). |
+| Device pairing (no passwords) and Windows agent protocol | Built and tested end to end over HTTP. |
+| Windows actions (`agent/windows`) | Written; the PowerShell routines have **not** yet run on a real Windows machine. |
+| New interface: orb, waveform, light/dark/system themes, responsive, foldable-aware | Built; checked in headless Chrome at phone, tablet and desktop sizes. |
+| Voice: pause tolerance, barge-in, sentence streaming, wake word standby, premium and free providers | Built; logic unit-tested. Needs testing with a real microphone and the ElevenLabs key. |
+| Screen understanding: browser screen share, photo fallback on phones, laptop screenshot via agent | Built; needs testing on real devices. |
+| Gmail, Calendar, Cloudflare, Supabase, WhatsApp, ERP, proactive briefings, biometric unlock, push channel for the agent | **Not built yet.** |
 
-Do not put secrets in GitHub or browser code. The backend refuses to operate unless running on Vercel with the explicit authentication mode. No separate JARVIS password is needed; Vercel controls access. Never share bypass links or disable the protection.
+## Run locally
 
-## Use
+    npm install
+    npm test                                     # 22 tests
+    JARVIS_MOCK=1 JARVIS_AUTH_MODE=dev npm run dev   # interface with a scripted fake Claude
 
-Open the HTTPS URL on Android Chrome or Windows Chrome/Edge, sign in to Vercel if prompted, choose Marathi/Hindi/English and tap the microphone. The final recognized phrase is submitted automatically. Speak replies uses a matching device voice. Select and test a voice; if Marathi is unavailable, an explicitly labeled Hindi fallback may be selected. No English voice is silently substituted for Marathi. The selected speech language also sets the default response language sent to Claude. Conversation mode attempts to resume listening after a response, while the page is visible; browser support and voice availability vary. Audio recognition may be provided by the browser vendor. No always-listening wake word or background access.
+The previous interface is kept at `/classic.html` and the previous endpoint `/api/jarvis` is untouched.
 
-Chat history is saved in localStorage on the current browser only, not synced across devices. Do not use on shared computers: Vercel sign-out does not wipe stored conversations. Use browser site-data controls to clear it. Claude receives chat context and API usage is billed separately from Claude Pro.
+## Deploy checklist (owner approval required for each)
 
-Install from the browser's Add to Home Screen / Install App menu if supported. A network connection is required for chat. Optional Web search is per-turn, disabled by default, and may incur additional Anthropic charges; it uses at most three search calls and returns clickable source links if the workspace supports it. No ERP, email, desktop control or background tasks are connected in this version.
+1. Dedicated Postgres database for JARVIS; set `DATABASE_URL`. Never point this at an ERP database.
+2. Set the variables in `.env.example` in Vercel.
+3. Keep Vercel Authentication on "All Deployments". The laptop agent then needs the project's
+   Protection Bypass for Automation secret (`install.ps1 -Bypass ...`). Anyone holding that secret
+   passes the outer gate, so it must stay only on the laptop.
+4. Test on a Preview deployment on real devices before promoting to Production.
 
-## Development
+## Safety model
 
-Node.js 24+, no npm dependencies. Run `npm test`. For local frontend development use the loopback-only dev server and mock API; the deployed API requires Vercel authentication. The unit tests mock Claude; actual API and microphone must be verified using the deployed application.
+* Risk tiers in `lib/tools.js`: `safe` runs, `notify` runs and is logged, `confirm` waits for approval.
+* The agent has a fixed action list (`agent/windows/actions.mjs`); there is no command execution.
+  Destructive actions additionally ask on the laptop itself.
+* Screen frames and screenshots are sent to Claude for the current question only and are not stored.
+* Secrets (cards, OTPs, passwords) are refused by the memory tool.

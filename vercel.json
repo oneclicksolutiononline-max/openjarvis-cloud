@@ -2,15 +2,27 @@
   "framework": null,
   "outputDirectory": "public",
   "buildCommand": null,
-  "functions": {"api/jarvis.js": {"maxDuration": 60}},
+  "functions": {
+    "api/jarvis.js": { "maxDuration": 60 },
+    "api/brain.js": { "maxDuration": 300, "includeFiles": "db/**" },
+    "api/agent.js": { "maxDuration": 60, "includeFiles": "db/**" },
+    "api/voice.js": { "maxDuration": 60, "includeFiles": "db/**" },
+    "api/session.js": { "maxDuration": 30, "includeFiles": "db/**" },
+    "api/memory.js": { "maxDuration": 30, "includeFiles": "db/**" },
+    "api/activity.js": { "maxDuration": 30, "includeFiles": "db/**" },
+    "api/conversations.js": { "maxDuration": 30, "includeFiles": "db/**" }
+  },
   "headers": [
-    {"source": "/(.*)", "headers": [
-      {"key": "X-Content-Type-Options", "value": "nosniff"},
-      {"key": "Referrer-Policy", "value": "no-referrer"},
-      {"key": "X-Frame-Options", "value": "DENY"},
-      {"key": "Permissions-Policy", "value": "microphone=(self), camera=(), geolocation=()"},
-      {"key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"},
-      {"key": "Cache-Control", "value": "no-cache"}
-    ]}
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Permissions-Policy", "value": "microphone=(self), display-capture=(self), camera=(), geolocation=()" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://api.elevenlabs.io; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
   ]
 }

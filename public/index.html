@@ -1,38 +1,102 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="system" data-state="idle">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#10131b"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>JARVIS · Personal AI</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#070a12" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f5fa" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<title>JARVIS</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<section id="login" class="login-screen">
-  <div class="login-card">
-    <div class="brand-mark"><span>J</span></div><h1>JARVIS</h1>
-    <p>Your private personal AI.</p>
-    <p id="login-status" class="status" role="status">Connecting to JARVIS…</p>
+<div class="backdrop" aria-hidden="true"></div>
+
+<section id="gate" class="gate">
+  <div class="gate-card">
+    <div class="gate-mark" aria-hidden="true"></div>
+    <h1>JARVIS</h1>
+    <p id="gate-status" role="status">Connecting…</p>
+    <form id="pair-form" hidden>
+      <label for="pair-code">Enter the 6-digit code shown on a device that already runs JARVIS</label>
+      <input id="pair-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>
+      <button class="btn primary" type="submit">Pair this device</button>
+    </form>
   </div>
 </section>
-<main id="app" class="app" hidden>
-  <aside class="sidebar">
-    <div class="brand"><span class="mini-mark">J</span><div><strong>JARVIS</strong><small>Personal AI</small></div></div>
-    <button id="new-chat" class="new-chat">＋ New chat</button>
-    <div class="side-label">Conversations</div><nav id="history" aria-label="Chat history"></nav>
-    <div class="sidebar-bottom"><span class="status-dot"></span><span>Private workspace</span></div>
-  </aside>
-  <section class="workspace">
-    <header class="topbar"><button id="menu" class="plain menu-button" aria-label="Show conversations" aria-expanded="false">☰</button><div><strong>Personal assistant</strong><span class="model" id="model"></span></div><span id="connection" class="connection">Connecting…</span></header>
-    <div id="messages" class="messages" role="log" aria-live="polite">
-      <div id="welcome" class="welcome"><div class="voice-logo"><span>J</span></div><h1 id="welcome-title">काय मदत करू, सर?</h1><p id="welcome-detail">माइकवर क्लिक करा आणि बोला.</p></div>
+
+<div id="app" class="app" hidden>
+  <header class="bar">
+    <button id="open-menu" class="icon-btn" aria-label="Open menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    <div class="brand"><span class="brand-name">JARVIS</span><span id="phase" class="phase" role="status" aria-live="polite">Ready</span></div>
+    <div class="chips">
+      <span id="chip-laptop" class="chip" hidden><i></i><span>Laptop</span></span>
+      <span id="chip-screen" class="chip live" hidden><i></i><span>Screen shared</span></span>
+      <span id="chip-budget" class="chip warn" hidden><i></i><span>Economy</span></span>
     </div>
-    <div class="composer">
-      <div class="voice-panel"><div class="voice-text"><strong id="voice-status">Ready to listen</strong><p id="voice-detail">Tap the microphone and start speaking.</p></div><button id="mic" class="mic" aria-label="Start voice input" aria-pressed="false" type="button"><span class="microphone"></span></button></div>
-      <div class="controls"><label for="language">Voice language</label><select id="language"><option value="mr-IN">मराठी</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option></select><label class="switch"><input type="checkbox" id="speak" checked> Speak replies</label><label class="switch"><input type="checkbox" id="conversation"> Conversation mode</label><label class="switch"><input type="checkbox" id="web-search"> Web search <span class="fee">(extra API charges)</span></label></div>
-      <div class="voice-options"><label for="voice-choice">Reply voice</label><select id="voice-choice" aria-label="Reply voice"><option>Detecting voices…</option></select><button type="button" id="test-voice" class="plain">Test voice</button><span id="voice-availability" class="voice-availability" role="status"></span></div>
-      <form id="chat-form" class="text-composer"><textarea id="input" rows="1" maxlength="16000" aria-label="Message" placeholder="Or type a message…"></textarea><button type="submit" id="send" class="primary">Send</button></form>
-      <p class="note" id="chat-status" role="status">Voice depends on browser support. Chats are saved on this device.</p>
-    </div>
-  </section>
-</main>
-<script src="/app.js" defer></script>
-</body></html>
+    <button id="theme" class="icon-btn" aria-label="Change theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+    <button id="stop" class="stop-btn" aria-label="Emergency stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path d="M9 12h6"/></svg><span>STOP</span></button>
+  </header>
+
+  <div id="halt-banner" class="halt-banner" hidden role="alert">
+    <strong>Emergency Stop is active.</strong> <span>No actions can run on any device.</span>
+    <button id="release" class="btn small">Release</button>
+  </div>
+
+  <main class="stage">
+    <section class="orb-zone" aria-label="Voice">
+      <button id="orb" class="orb" aria-label="Start listening" aria-pressed="false">
+        <canvas id="orb-canvas" aria-hidden="true"></canvas>
+      </button>
+      <canvas id="wave" class="wave" aria-hidden="true"></canvas>
+      <p id="caption" class="caption" aria-live="polite"></p>
+      <p id="hint" class="hint">Tap the orb and speak</p>
+    </section>
+
+    <section class="talk-zone" aria-label="Conversation">
+      <div id="feed" class="feed" role="log" aria-live="polite"></div>
+      <div id="confirm" class="confirm" hidden role="alertdialog" aria-labelledby="confirm-title">
+        <div class="confirm-text"><span id="confirm-title">Approval needed</span><strong id="confirm-summary"></strong></div>
+        <div class="confirm-actions"><button id="deny" class="btn">Don't do it</button><button id="approve" class="btn primary">Approve</button></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <button id="screen" class="dock-btn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Screen</span></button>
+    <button id="mic" class="dock-btn main" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="mic-label">Talk</span></button>
+    <button id="keys" class="dock-btn" aria-pressed="false" aria-controls="composer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></svg><span>Type</span></button>
+    <form id="composer" class="composer" hidden>
+      <textarea id="input" rows="1" maxlength="16000" aria-label="Message" placeholder="Type to JARVIS…"></textarea>
+      <button class="btn primary" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-7-6 16-2.5-6.5z"/></svg></button>
+    </form>
+    <input id="photo" type="file" accept="image/*" hidden>
+  </footer>
+</div>
+
+<div id="scrim" class="scrim" hidden></div>
+<aside id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <header class="sheet-head">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="history" aria-selected="true">History</button>
+      <button role="tab" data-tab="memory">Memory</button>
+      <button role="tab" data-tab="activity">Activity</button>
+      <button role="tab" data-tab="devices">Devices</button>
+      <button role="tab" data-tab="settings">Settings</button>
+    </nav>
+    <button id="close-menu" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <h2 id="sheet-title" class="sr-only">Menu</h2>
+  <div id="sheet-body" class="sheet-body"></div>
+</aside>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

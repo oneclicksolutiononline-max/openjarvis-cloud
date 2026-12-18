@@ -1,149 +1,344 @@
-'use strict';
-const $ = id => document.getElementById(id);
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const storeKey = 'jarvis-chats-v1';
-let chats = [], active = null, busy = false, recording = false, speaking = false, rec = null, voiceRun = false, voiceTimer = null;
-let authenticated = false;
-const prefs = {lang:'mr-IN',speak:true,conversation:true,voiceURI:''};
-try { Object.assign(prefs, JSON.parse(localStorage.getItem('jarvis-prefs') || '{}')); } catch {}
-$('language').value = ['mr-IN','hi-IN','en-IN'].includes(prefs.lang) ? prefs.lang : 'mr-IN';
-$('speak').checked = prefs.speak !== false;
-$('conversation').checked = prefs.conversation !== false;
-function savePrefs(){try{localStorage.setItem('jarvis-prefs',JSON.stringify({lang:$('language').value,speak:$('speak').checked,conversation:$('conversation').checked,voiceURI:$('voice-choice').value}));}catch{}}
-['speak','conversation','voice-choice'].forEach(id=>$(id).addEventListener('change',()=>{prefs.voiceURI=$('voice-choice').value;savePrefs();}));
-const languageLabels={'mr-IN':['काय मदत करू, सर?','माइकवर क्लिक करा आणि बोला.'],'hi-IN':['कैसे मदद करूँ, सर?','माइक पर क्लिक करके बोलिए।'],'en-IN':['How can I help, sir?','Tap the microphone and speak naturally.']};
-function updateLanguage(){const parts=languageLabels[$('language').value]||languageLabels['mr-IN'];$('welcome-title').textContent=parts[0];$('welcome-detail').textContent=parts[1];document.documentElement.lang=$('language').value.split('-')[0];}
-function availableVoices(){
- if(!('speechSynthesis' in window))return [];
- const code=$('language').value.split('-')[0],all=speechSynthesis.getVoices();
- const matching=all.filter(v=>v.lang.toLowerCase().startsWith(code));
- if(code==='mr') return [...matching,...all.filter(v=>v.lang.toLowerCase().startsWith('hi'))];
- return matching;
+import { createOrb } from '/orb.js';
+import { createVoice } from '/voice.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); for (const c of children) if (c != null) n.append(c); return n; };
+const YES = /^(हो|होय|हां|हाँ|हा|कर|करा|ठीक आहे|ठीक है|मंजूर|yes|yeah|yep|approve|approved|do it|go ahead|confirm|ok|okay)[\s.!]*$/i;
+const NO = /^(नाही|नको|नहीं|मत करो|रद्द|थांब|no|nope|cancel|deny|stop|don'?t)[\s.!]*$/i;
+const PHASES = { idle: 'Ready', listening: 'Listening…', thinking: 'Thinking…', searching: 'Searching the web…', executing: 'Carrying out the action…', speaking: 'Speaking…', halted: 'Emergency Stop active' };
+
+const state = { session: null, conversationId: null, busy: false, abort: null, awaiting: false, halted: false, screen: null, photo: null, current: null };
+const orb = createOrb($('orb-canvas'), $('wave'));
+let voice = null;
+
+// ---- small helpers ---------------------------------------------------------------
+const http = {
+  async get(path) { const r = await fetch(path, { cache: 'no-store', credentials: 'same-origin' }); const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || 'Request failed'), { status: r.status, data: d }); return d; },
+  async post(path, body) { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) }); const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || 'Request failed'), { status: r.status, data: d }); return d; }
+};
+let toastTimer = 0;
+function toast(message, ms = 5200) { const t = $('toast'); t.textContent = message; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms); }
+function setPhase(phase) {
+  const shown = state.halted ? 'halted' : phase;
+  orb.setState(shown); $('phase').textContent = PHASES[shown] || 'Ready';
+  $('orb').setAttribute('aria-label', voice?.mode === 'active' ? 'Stop listening' : 'Start listening');
 }
-function populateVoices(){
- const select=$('voice-choice'),lang=$('language').value,code=lang.split('-')[0],voices=availableVoices();
- const previous=prefs.voiceURI||select.value;select.replaceChildren();
- if(!voices.length){
-   const o=document.createElement('option');o.value='';o.textContent='No matching device voice';select.append(o);
-   select.disabled=true;$('test-voice').disabled=true;
-   $('voice-availability').textContent='Install a '+(code==='mr'?'Marathi or Hindi':code==='hi'?'Hindi':'English')+' system voice for audio replies.';return;
- }
- select.disabled=false;$('test-voice').disabled=false;
- for(const voice of voices){const o=document.createElement('option');o.value=voice.voiceURI;o.textContent=voice.name+' ('+voice.lang+(code==='mr'&&voice.lang.startsWith('hi')?' · Hindi fallback':'')+')';select.append(o);}
- const selected=voices.find(v=>v.voiceURI===previous)||voices.find(v=>v.lang.toLowerCase()===lang.toLowerCase())||voices[0];
- select.value=selected.voiceURI;
- $('voice-availability').textContent=code==='mr'&&!voices.some(v=>v.lang.toLowerCase().startsWith('mr'))?'Marathi voice unavailable; Hindi pronunciation fallback.':'';
+function restingPhase() { return voice?.speaking ? 'speaking' : state.busy ? 'thinking' : voice?.mode === 'active' ? 'listening' : 'idle'; }
+function hint() {
+  const h = $('hint');
+  if (state.halted) h.textContent = 'Release Emergency Stop to let JARVIS act again';
+  else if (state.awaiting) h.textContent = 'Say "yes" or "no", or use the buttons';
+  else if (voice?.mode === 'active') h.textContent = 'Speak naturally. Pause as long as you need. Talk over me to interrupt.';
+  else if (voice?.mode === 'standby') h.textContent = 'Say "Hey JARVIS", or tap the orb';
+  else h.textContent = 'Tap the orb and speak';
 }
-$('language').addEventListener('change',()=>{updateLanguage();populateVoices();savePrefs();});
-$('voice-choice').addEventListener('change',()=>{const v=availableVoices().find(x=>x.voiceURI===$('voice-choice').value);if(v&&$('language').value==='mr-IN')$('voice-availability').textContent=v.lang.startsWith('hi')?'Hindi pronunciation fallback.':'';});
-if('speechSynthesis' in window){speechSynthesis.addEventListener('voiceschanged',populateVoices);}
-updateLanguage();populateVoices();
-$('test-voice').addEventListener('click',()=>{if(busy||recording)return;stopVoice(); const lines={'mr-IN':'नमस्कार सर. जार्विस तुमच्या सेवेत तयार आहे. तुम्हाला काय मदत हवी आहे?','hi-IN':'नमस्कार सर। मैं आपकी मदद के लिए तैयार हूँ।','en-IN':'Good day, sir. JARVIS is ready. How may I assist you?'};speak(lines[$('language').value],false);});
-async function api(body) {
-  const response = await fetch('/api/jarvis', body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),credentials:'same-origin'} : {cache:'no-store',credentials:'same-origin'});
-  const result = await response.json();
-  if (!response.ok) {const error = new Error(result.error || 'Request failed'); error.status=response.status; throw error;}
-  return result;
+
+// ---- theme ---------------------------------------------------------------------------
+const themes = ['system', 'dark', 'light'];
+function applyTheme(theme) { document.documentElement.dataset.theme = themes.includes(theme) ? theme : 'system'; localStorage.setItem('jarvis-theme', document.documentElement.dataset.theme); }
+applyTheme(localStorage.getItem('jarvis-theme') || 'system');
+$('theme').addEventListener('click', () => { const next = themes[(themes.indexOf(document.documentElement.dataset.theme) + 1) % themes.length]; applyTheme(next); toast('Theme: ' + (next === 'system' ? 'System default' : next[0].toUpperCase() + next.slice(1)), 1800); });
+
+// ---- conversation feed ------------------------------------------------------------------
+function addMessage(role, text, sources) {
+  const node = el('article', { className: 'msg ' + role });
+  const body = el('div', { className: 'body', textContent: text || '' });
+  node.append(body);
+  if (sources?.length) node.append(sourceLinks(sources));
+  $('feed').append(node); $('feed').scrollTop = $('feed').scrollHeight;
+  return { node, body };
 }
-function setVoice(title,detail){$('voice-status').textContent=title;$('voice-detail').textContent=detail;}
-function loadChats(){
-  try{
-    const saved=JSON.parse(localStorage.getItem(storeKey)||'[]');
-    if(Array.isArray(saved)) chats=saved.filter(c=>typeof c.id==='string'&&Array.isArray(c.messages)&&c.messages.every(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string')).slice(0,30);
-  }catch{chats=[];}
-  active=chats[0]?.id||null; render();
+function sourceLinks(sources) {
+  const wrap = el('div', { className: 'sources' });
+  for (const s of sources) { try { const u = new URL(s.url); if (!['http:', 'https:'].includes(u.protocol)) continue; wrap.append(el('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer', textContent: s.title || u.hostname })); } catch { /* skip */ } }
+  return wrap;
 }
-function persist(){try{localStorage.setItem(storeKey,JSON.stringify(chats.slice(0,30)));}catch{$('chat-status').textContent='Could not save on this device. Browser storage may be full.';}}
-function current(){return chats.find(c=>c.id===active);}
-function render(){
-  const history=$('history');history.replaceChildren();
-  for(const c of chats){
-    const b=document.createElement('button');b.className='history-item'+(c.id===active?' active':'');b.textContent=c.messages[0]?.content.replace(/\s+/g,' ').slice(0,44)||'New chat';
-    b.addEventListener('click',()=>{if(busy)return;stopVoice();active=c.id;render();closeMenu();}); history.append(b);
+function stepRow(message, tool) {
+  if (!message.steps) { message.steps = el('ul', { className: 'steps' }); message.node.insertBefore(message.steps, message.body); message.byId = new Map(); }
+  let row = message.byId.get(tool.id);
+  if (!row) { row = el('li', { className: 'step' }, el('i'), el('span')); message.byId.set(tool.id, row); message.steps.append(row); }
+  row.className = 'step ' + (tool.status === 'running' ? '' : tool.status);
+  row.lastChild.textContent = tool.summary;
+  $('feed').scrollTop = $('feed').scrollHeight;
+}
+
+// ---- one turn ------------------------------------------------------------------------------
+async function captureScreen() {
+  if (state.photo) { const p = state.photo; state.photo = null; return [p]; }
+  if (!state.screen) return [];
+  const video = state.screen.video; if (!video.videoWidth) return [];
+  const scale = Math.min(1, 1568 / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = el('canvas', { width: Math.round(video.videoWidth * scale), height: Math.round(video.videoHeight * scale) });
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  return [{ media_type: 'image/jpeg', data: canvas.toDataURL('image/jpeg', .72).split(',')[1] }];
+}
+
+function interrupt() {
+  if (state.abort) { state.abort.abort(); state.abort = null; }
+  voice?.cancelSpeech(); voice?.setBusy(false);
+  state.busy = false;
+}
+
+async function send(payload, { spoken = false, echoUser = true } = {}) {
+  if (state.busy) interrupt();
+  if (state.halted && !payload.approval) toast('Emergency Stop is active: I can talk, but no actions will run.');
+  state.busy = true; voice?.setBusy(true); voice?.newReply();
+  $('caption').textContent = '';
+  if (payload.text && echoUser) addMessage('user', payload.text);
+  const message = addMessage('assistant', '');
+  state.current = message; message.node.hidden = true;
+  const controller = new AbortController(); state.abort = controller;
+  const body = { ...payload, conversationId: state.conversationId || undefined, voice: spoken, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  if (!payload.approval && !payload.resume) body.images = await captureScreen();
+  if (!body.images?.length) delete body.images;
+  setPhase('thinking');
+  let again = false; let failed = null;
+  try {
+    const response = await fetch('/api/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body), signal: controller.signal });
+    if (!response.ok || !response.body) { const d = await response.json().catch(() => ({})); throw Object.assign(new Error(d.error || 'JARVIS could not be reached.'), { status: response.status }); }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) >= 0) {
+        const line = buffer.slice(0, cut); buffer = buffer.slice(cut + 2);
+        if (!line.startsWith('data: ')) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.type === 'meta') state.conversationId = ev.conversationId;
+        else if (ev.type === 'lang') voice?.beginReply(ev.lang);
+        else if (ev.type === 'state') { if (!voice?.speaking) setPhase(ev.phase); }
+        else if (ev.type === 'delta') { message.node.hidden = false; message.body.textContent += ev.text; $('feed').scrollTop = $('feed').scrollHeight; if (spoken || voice?.mode === 'active') voice?.feed(ev.text); }
+        else if (ev.type === 'tool') { message.node.hidden = false; stepRow(message, ev); }
+        else if (ev.type === 'sources') message.node.append(sourceLinks(ev.sources));
+        else if (ev.type === 'confirm') { state.awaiting = true; $('confirm-summary').textContent = ev.summary; $('confirm').hidden = false; }
+        else if (ev.type === 'continue') again = true;
+        else if (ev.type === 'done') { if (ev.sources?.length) message.node.append(sourceLinks(ev.sources)); if (ev.truncated) message.body.textContent += ' …'; }
+        else if (ev.type === 'error') failed = ev.message;
+      }
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') { if (!message.body.textContent) message.node.remove(); return; }
+    failed = error.status === 401 ? 'This device is no longer signed in. Reload the page.' : error.message;
   }
-  const list=$('messages'),welcome=$('welcome');list.replaceChildren();list.append(welcome);
-  const messages=current()?.messages || [];welcome.hidden=messages.length>0;
-  for(const m of messages){
-    const el=document.createElement('article');el.className='msg '+m.role;
-    if(m.role==='assistant'){const label=document.createElement('span');label.className='msg-label';label.textContent='JARVIS';el.append(label);}
-    el.append(document.createTextNode(m.content));
-    if(m.role==='assistant'&&Array.isArray(m.sources)&&m.sources.length){const links=document.createElement('div');links.className='source-links';for(const link of m.sources){try{const u=new URL(link.url);if(!['http:','https:'].includes(u.protocol))continue;const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=link.title||u.hostname;links.append(a);}catch{}}if(links.childNodes.length)el.append(links);}
-    list.append(el);
+  if (state.abort === controller) state.abort = null;
+  if (failed) { if (!message.body.textContent && !message.steps) message.node.remove(); addMessage('error', failed); voice?.cancelSpeech(); }
+  else if (!message.body.textContent && !message.steps) message.node.remove();
+  voice?.flush();
+  state.busy = false; voice?.setBusy(false);
+  if (again) return send({ resume: true }, { spoken });
+  if (state.awaiting && (spoken || voice?.mode === 'active')) { voice?.beginReply('en'); }
+  setPhase(restingPhase()); hint(); refreshSession();
+}
+
+async function decide(decision) {
+  if (!state.awaiting) return;
+  state.awaiting = false; $('confirm').hidden = true;
+  await send({ approval: { decision } }, { spoken: voice?.mode === 'active' });
+}
+$('approve').addEventListener('click', () => decide('approve'));
+$('deny').addEventListener('click', () => decide('deny'));
+
+function onUtterance(text) {
+  $('caption').textContent = '';
+  if (state.awaiting) { if (YES.test(text.trim())) return decide('approve'); if (NO.test(text.trim())) return decide('deny'); $('confirm').hidden = true; state.awaiting = false; }
+  send({ text }, { spoken: true });
+}
+
+// ---- voice wiring ---------------------------------------------------------------------------
+function chime(up = true) {
+  try { const C = window.AudioContext || window.webkitAudioContext; const c = chime.ctx || (chime.ctx = new C()); c.resume(); const o = c.createOscillator(); const g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(up ? 660 : 520, c.currentTime); o.frequency.exponentialRampToValueAtTime(up ? 990 : 390, c.currentTime + .14); g.gain.setValueAtTime(.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(.08, c.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + .22); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + .24); } catch { /* no audio */ }
+}
+function setupVoice() {
+  const analysers = { mic: null, out: null };
+  voice = createVoice({
+    api: http, premium: state.session.voice.provider === 'elevenlabs',
+    events: {
+      mode(mode) { $('mic').setAttribute('aria-pressed', String(mode === 'active')); $('orb').setAttribute('aria-pressed', String(mode === 'active')); $('mic-label').textContent = mode === 'active' ? 'Listening' : 'Talk'; setPhase(restingPhase()); hint(); },
+      partial(text) { $('caption').textContent = text; orb.pulse(.5); if (!voice.speaking && !state.busy) setPhase('listening'); },
+      utterance: onUtterance,
+      bargeIn() { interrupt(); setPhase('listening'); },
+      wake() { chime(true); voice.start(); },
+      speaking(on) { setPhase(on ? 'speaking' : restingPhase()); },
+      notice: (m) => toast(m, 7000),
+      analyser(node, kind) { analysers[kind] = node; orb.setAnalyser(analysers.out || analysers.mic); }
+    }
+  });
+  if (voice.settings.wake) voice.standby();
+  hint();
+}
+async function toggleTalk() {
+  if (!voice) return;
+  if (voice.mode === 'active') { interrupt(); voice.stop(true); chime(false); }
+  else { voice.cancelSpeech(); if (await voice.start()) chime(true); }
+}
+$('orb').addEventListener('click', toggleTalk);
+$('mic').addEventListener('click', toggleTalk);
+
+// ---- typing ----------------------------------------------------------------------------------
+$('keys').addEventListener('click', () => { const open = $('composer').hidden; $('composer').hidden = !open; $('keys').setAttribute('aria-pressed', String(open)); if (open) $('input').focus(); });
+$('composer').addEventListener('submit', (e) => { e.preventDefault(); const text = $('input').value.trim(); if (!text) return; $('input').value = ''; $('input').style.height = ''; if (state.awaiting) { state.awaiting = false; $('confirm').hidden = true; } send({ text }, { spoken: false }); });
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } });
+$('input').addEventListener('input', () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; });
+
+// ---- screen understanding -----------------------------------------------------------------------
+function stopScreen() { if (state.screen) { state.screen.stream.getTracks().forEach((t) => t.stop()); state.screen = null; } $('chip-screen').hidden = true; $('screen').setAttribute('aria-pressed', 'false'); }
+$('screen').addEventListener('click', async () => {
+  if (state.screen) { stopScreen(); toast('Screen sharing stopped.', 2500); return; }
+  if (navigator.mediaDevices?.getDisplayMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2 }, audio: false });
+      const video = el('video', { muted: true, playsInline: true }); video.srcObject = stream; await video.play();
+      state.screen = { stream, video }; stream.getVideoTracks()[0].addEventListener('ended', stopScreen);
+      $('chip-screen').hidden = false; $('screen').setAttribute('aria-pressed', 'true');
+      toast('JARVIS can now see the screen you chose. A frame is sent only when you ask something, and is not stored.', 6500);
+    } catch { toast('Screen sharing was not started.', 2500); }
+  } else { toast('This device cannot share its screen from a web app. Choose a screenshot or take a photo instead.', 6000); $('photo').click(); }
+});
+$('photo').addEventListener('change', () => {
+  const file = $('photo').files[0]; $('photo').value = ''; if (!file) return;
+  const image = new Image(); const url = URL.createObjectURL(file);
+  image.onload = () => { const scale = Math.min(1, 1568 / Math.max(image.width, image.height)); const c = el('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) }); c.getContext('2d').drawImage(image, 0, 0, c.width, c.height); state.photo = { media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', .75).split(',')[1] }; URL.revokeObjectURL(url); toast('Image attached. Now ask your question about it.', 5000); };
+  image.src = url;
+});
+
+// ---- emergency stop -------------------------------------------------------------------------------
+function showHalt(on) { state.halted = on; $('halt-banner').hidden = !on; setPhase(restingPhase()); hint(); }
+$('stop').addEventListener('click', async () => {
+  interrupt(); voice?.stop(); stopScreen(); state.awaiting = false; $('confirm').hidden = true;
+  try { await http.post('/api/activity', { action: 'stop' }); showHalt(true); toast('Emergency Stop engaged. Everything was cancelled.', 5000); }
+  catch (error) { toast('Could not reach the server to stop remote actions: ' + error.message + '. Local voice and screen sharing are stopped.', 9000); }
+});
+$('release').addEventListener('click', async () => { try { await http.post('/api/activity', { action: 'release' }); showHalt(false); } catch (error) { toast(error.message); } });
+
+// ---- session ------------------------------------------------------------------------------------------
+async function refreshSession() {
+  try {
+    const s = await http.get('/api/session'); if (!s.authenticated) return;
+    state.session = s;
+    $('chip-laptop').hidden = false; $('chip-laptop').classList.toggle('on', !!s.agent); $('chip-laptop').lastElementChild.textContent = s.agent ? 'Laptop online' : 'Laptop offline';
+    $('chip-budget').hidden = !(s.budget.economy || s.budget.blocked); $('chip-budget').lastElementChild.textContent = s.budget.blocked ? 'Budget reached' : 'Economy mode';
+    if (s.halted !== state.halted) showHalt(s.halted);
+  } catch { /* offline: keep last known state */ }
+}
+
+async function openConversation(id) {
+  interrupt();
+  const data = await http.get('/api/conversations?id=' + encodeURIComponent(id));
+  state.conversationId = id; $('feed').replaceChildren();
+  for (const m of data.messages) addMessage(m.role, m.text, m.sources);
+  state.awaiting = false; $('confirm').hidden = true;
+  if (data.pending) addMessage('error', 'An action in this conversation was waiting for approval. Ask again if you still want it.');
+}
+function newConversation() { interrupt(); state.conversationId = null; state.awaiting = false; $('confirm').hidden = true; $('feed').replaceChildren(); $('caption').textContent = ''; }
+
+// ---- menu sheet -------------------------------------------------------------------------------------------
+const when = (iso) => { try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)); } catch { return ''; } };
+const panels = {
+  async history(body) {
+    body.append(el('button', { className: 'btn primary', textContent: 'New conversation', onclick: () => { newConversation(); closeSheet(); } }));
+    const { conversations } = await http.get('/api/conversations');
+    if (!conversations.length) body.append(el('p', { textContent: 'No conversations yet. They sync to every device you pair.' }));
+    for (const c of conversations) {
+      const row = el('div', { className: 'row' },
+        el('button', { className: 'row clickable grow', onclick: async () => { await openConversation(c.id); closeSheet(); } }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: c.title || 'Conversation' }), el('span', { className: 'sub', textContent: when(c.updated_at) }))),
+        el('button', { className: 'link danger', textContent: 'Delete', onclick: async () => { if (!confirm('Delete this conversation on all devices?')) return; await http.post('/api/conversations', { action: 'delete', id: c.id }); if (state.conversationId === c.id) newConversation(); renderPanel('history'); } }));
+      row.firstChild.style.border = '0'; row.firstChild.style.padding = '0'; row.firstChild.style.background = 'none';
+      body.append(row);
+    }
+  },
+  async memory(body) {
+    body.append(el('p', { textContent: 'Everything JARVIS remembers about you, on every device. Edit or delete anything.' }));
+    const input = el('input', { placeholder: 'Add something to remember…', maxLength: 1000 });
+    body.append(el('form', { className: 'field', onsubmit: async (e) => { e.preventDefault(); if (!input.value.trim()) return; await http.post('/api/memory', { action: 'add', text: input.value }); renderPanel('memory'); } }, input, el('button', { className: 'btn', textContent: 'Add' })));
+    const { memories } = await http.get('/api/memory');
+    if (!memories.length) body.append(el('p', { textContent: 'Nothing saved yet. Tell JARVIS your name or a preference and it will appear here.' }));
+    for (const m of memories) {
+      body.append(el('div', { className: 'row wrap' },
+        el('span', { className: 'grow' }, el('span', { className: 'title', textContent: m.body }), el('span', { className: 'sub', textContent: m.kind + ' · ' + when(m.updated_at) })),
+        el('button', { className: 'link', textContent: 'Edit', onclick: async () => { const next = prompt('Edit memory', m.body); if (next && next.trim() && next !== m.body) { await http.post('/api/memory', { action: 'update', id: m.id, text: next }); renderPanel('memory'); } } }),
+        el('button', { className: 'link danger', textContent: 'Delete', onclick: async () => { await http.post('/api/memory', { action: 'delete', id: m.id }); renderPanel('memory'); } })));
+    }
+    if (memories.length) body.append(el('button', { className: 'btn danger', textContent: 'Erase all memories', onclick: async () => { if (prompt('Type DELETE ALL to erase every memory permanently.') !== 'DELETE ALL') return; await http.post('/api/memory', { action: 'clear', confirm: 'DELETE ALL' }); renderPanel('memory'); } }));
+  },
+  async activity(body) {
+    body.append(el('p', { textContent: 'Every action JARVIS took or asked to take. This log cannot be edited by JARVIS.' }));
+    const { activity } = await http.get('/api/activity');
+    if (!activity.length) body.append(el('p', { textContent: 'No activity yet.' }));
+    for (const a of activity) body.append(el('div', { className: 'row wrap' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: a.summary }), el('span', { className: 'sub', textContent: when(a.ts) + ' · ' + a.kind })), a.risk !== 'none' && a.risk !== 'safe' ? el('span', { className: 'tag ' + a.risk, textContent: a.risk === 'confirm' ? 'approval' : 'action' }) : null, a.status !== 'done' ? el('span', { className: 'tag ' + a.status, textContent: a.status }) : null));
+  },
+  async devices(body) {
+    const { devices } = await http.get('/api/session?devices');
+    body.append(el('h3', { textContent: 'Paired devices' }));
+    if (!devices.length) body.append(el('p', { textContent: 'No devices paired yet. This browser is trusted through your Vercel sign-in.' }));
+    for (const d of devices) body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: d.name + (d.role === 'agent' ? ' (laptop agent)' : '') }), el('span', { className: 'sub', textContent: d.revoked ? 'Revoked' : d.last_seen ? 'Last seen ' + when(d.last_seen) : 'Never connected' })), d.revoked ? el('span', { className: 'tag failed', textContent: 'revoked' }) : el('button', { className: 'link danger', textContent: 'Revoke', onclick: async () => { if (!confirm('Revoke this device? It will lose access immediately.')) return; await http.post('/api/session', { action: 'revoke', id: d.id }); renderPanel('devices'); } })));
+    body.append(el('h3', { textContent: 'Connect your Windows laptop' }), el('p', { textContent: 'Creates a one-time code (valid 5 minutes). Run the install command on the laptop, in the agent folder of this project.' }));
+    const out = el('div');
+    body.append(el('button', { className: 'btn', textContent: 'Create laptop code', onclick: async () => { const { code } = await http.post('/api/session', { action: 'pair-code', role: 'agent' }); out.replaceChildren(el('div', { className: 'code-big', textContent: code }), el('pre', { className: 'cmd', textContent: `powershell -ExecutionPolicy Bypass -File install.ps1 -Server ${location.origin} -Code ${code}` })); } }), out);
+    body.append(el('h3', { textContent: 'Add another phone or computer' }));
+    const out2 = el('div');
+    body.append(el('button', { className: 'btn', textContent: 'Create device code', onclick: async () => { const { code } = await http.post('/api/session', { action: 'pair-code', role: 'owner' }); out2.replaceChildren(el('div', { className: 'code-big', textContent: code }), el('p', { textContent: 'Open JARVIS on the new device and enter this code within 5 minutes.' })); } }), out2);
+  },
+  async settings(body) {
+    await refreshSession(); const s = state.session;
+    body.append(el('h3', { textContent: 'Appearance' }));
+    const seg = el('div', { className: 'seg' });
+    for (const t of themes) seg.append(el('button', { textContent: t === 'system' ? 'System' : t[0].toUpperCase() + t.slice(1), ariaPressed: String(document.documentElement.dataset.theme === t), onclick: () => { applyTheme(t); renderPanel('settings'); } }));
+    body.append(seg);
+
+    body.append(el('h3', { textContent: 'Voice' }));
+    const sw = (label, key, enabled = true, note = '') => { const input = el('input', { type: 'checkbox', checked: !!voice.settings[key], disabled: !enabled, onchange: () => { voice.set(key, input.checked); hint(); } }); return el('label', { className: 'row switch' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: label }), note ? el('span', { className: 'sub', textContent: note }) : null), input); };
+    body.append(sw('Speak replies aloud', 'speak'));
+    body.append(sw('"Hey JARVIS" wake word', 'wake', voice.capabilities.wake, voice.capabilities.wake ? 'Works while this app is open and on screen.' : 'Not supported by this browser.'));
+    const select = el('select', { onchange: () => voice.set('lang', select.value) });
+    for (const [v, n] of [['mr-IN', 'मराठी'], ['hi-IN', 'हिन्दी'], ['en-IN', 'English']]) select.append(el('option', { value: v, textContent: n, selected: voice.settings.lang === v }));
+    body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Listening: ' + (voice.listeningProvider === 'elevenlabs' ? 'Premium streaming (detects language automatically)' : 'Browser recognition') }), el('span', { className: 'sub', textContent: voice.listeningProvider === 'elevenlabs' ? 'Audio is sent only while you speak.' : 'Cannot detect language automatically; choose it here.' })), voice.listeningProvider === 'browser' ? el('span', { className: 'field' }, select) : null));
+    body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Speaking: ' + (voice.speakingProvider === 'elevenlabs' ? 'Premium voice' : 'Device voice') }), el('span', { className: 'sub', textContent: s.voice.provider === 'elevenlabs' ? `${Math.round(s.voice.ttsLeft).toLocaleString()} premium characters left this month` : 'Premium voice is not configured on the server.' }))));
+
+    body.append(el('h3', { textContent: 'Spending limits' }));
+    const meter = (label, used, limit) => { const bar = el('span'); requestAnimationFrame(() => { bar.style.width = Math.min(100, limit ? (used / limit) * 100 : 0) + '%'; }); return el('div', { className: 'row wrap' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: `${label}: $${used.toFixed(2)} of $${limit}` }), el('div', { className: 'meter' }, bar))); };
+    body.append(meter('Today', s.budget.dayUsd, s.budget.dailyLimit), meter('This month', s.budget.monthUsd, s.budget.monthlyLimit), el('p', { textContent: `Limits are set on the server (JARVIS_DAILY_USD, JARVIS_MONTHLY_USD). ${s.budget.searches} web searches this month.` }));
+
+    body.append(el('h3', { textContent: 'Connections' }));
+    for (const i of s.integrations) body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: i.name }), i.connected ? null : el('span', { className: 'sub', textContent: 'Not connected. Needs ' + i.needs + ' on the server.' })), el('span', { className: 'tag ' + (i.connected ? 'on' : ''), textContent: i.connected ? 'connected' : 'off' })));
+    body.append(el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'title', textContent: 'Windows laptop agent' }), el('span', { className: 'sub', textContent: s.agent ? s.agent.name : 'Not connected. See Devices.' })), el('span', { className: 'tag ' + (s.agent ? 'on' : ''), textContent: s.agent ? 'online' : 'offline' })));
+    body.append(el('p', { textContent: `Brain: ${s.models.main} · deep research: ${s.models.deep} · economy: ${s.models.fast}` }));
   }
-  list.scrollTop=list.scrollHeight;
+};
+let currentTab = 'history';
+async function renderPanel(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  const body = $('sheet-body'); body.replaceChildren(el('p', { textContent: 'Loading…' }));
+  const fresh = el('div', { className: 'sheet-body' });
+  try { await panels[tab](fresh); } catch (error) { fresh.replaceChildren(el('p', { textContent: 'Could not load: ' + error.message })); }
+  if (currentTab === tab) body.replaceChildren(...fresh.childNodes);
 }
-function closeMenu(){document.querySelector('.sidebar').classList.remove('open');$('menu').setAttribute('aria-expanded','false');}
-$('menu').addEventListener('click',()=>{const opened=document.querySelector('.sidebar').classList.toggle('open');$('menu').setAttribute('aria-expanded',String(opened));});
-function showApp(result) {
-  authenticated=true;$('login').hidden=true;$('app').hidden=false;
-  $('model').textContent=result.model;$('connection').textContent=result.apiReady?'● Claude ready':'Setup required';$('connection').style.color=result.apiReady?'#96d8b6':'#f3c17e';
-  loadChats();if(!SpeechRecognition){$('mic').disabled=true;setVoice('Voice unavailable','Use Chrome on Android or Windows, or type below.');}
+function openSheet() { $('sheet').hidden = false; $('scrim').hidden = false; renderPanel(currentTab); $('close-menu').focus(); }
+function closeSheet() { $('sheet').hidden = true; $('scrim').hidden = true; $('open-menu').focus(); }
+$('open-menu').addEventListener('click', openSheet); $('close-menu').addEventListener('click', closeSheet); $('scrim').addEventListener('click', closeSheet);
+document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) renderPanel(b.dataset.tab); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else if (state.busy || voice?.speaking) { interrupt(); setPhase(restingPhase()); } } });
+
+// ---- start ---------------------------------------------------------------------------------------------------
+$('pair-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await http.post('/api/session', { action: 'pair', code: $('pair-code').value, name: (navigator.userAgentData?.platform || navigator.platform || 'Device') + ' browser' }); location.reload(); }
+  catch (error) { $('gate-status').textContent = error.message; }
+});
+async function init() {
+  try {
+    const s = await http.get('/api/session');
+    if (!s.authenticated) { $('gate-status').textContent = 'This device is not paired yet.'; $('pair-form').hidden = false; $('pair-code').focus(); return; }
+    state.session = s; $('gate').hidden = true; $('app').hidden = false;
+    setupVoice(); showHalt(!!s.halted); await refreshSession();
+    if (!s.apiReady) addMessage('error', 'Owner setup required: the Claude API key is not configured on the server.');
+    setInterval(() => { if (!document.hidden) refreshSession(); }, 30000);
+  } catch (error) {
+    $('gate-status').textContent = error.data?.setup === 'database' ? 'Owner setup required: the JARVIS database is not connected yet.' : 'Could not connect. Check your connection and reload.';
+  }
 }
-function showLogin(message='Checking access…'){
-  authenticated=false;stopVoice();chats=[];active=null;render();$('app').hidden=true;$('login').hidden=false;$('login-status').textContent=message;
-}
-async function init(){try{const status=await api();if(status.authenticated) showApp(status);else $('login-status').textContent='Owner setup required. Vercel Authentication must protect all deployments.';}
-catch{$('login-status').textContent='Could not connect. Reload after checking Vercel access.';}}
-$('new-chat').addEventListener('click',()=>{if(busy)return;stopVoice();active=null;render();closeMenu();$('input').value='';});
-function messageContext(messages){
-  let chosen=[],length=0;
-  for(let i=messages.length-1;i>=0&&chosen.length<39;i--){let m=messages[i];if(length+m.content.length>56000)break;chosen.unshift({role:m.role,content:m.content});length+=m.content.length;}
-  while(chosen[0]?.role==='assistant')chosen.shift();
-  return chosen;
-}
-async function send(text, fromVoice=false){
-  text=text.trim();if(!text||text.length>16000||busy||!authenticated)return;
-  if(!fromVoice)stopVoice();
-  const language=$('language').value,webSearch=$('web-search').checked; $('web-search').checked=false;
-  busy=true;$('send').disabled=true;$('mic').disabled=true;$('input').value='';$('chat-status').textContent=webSearch?'Claude is researching…':'Claude is thinking…';
-  let c=current();if(!c){c={id:crypto.randomUUID(),messages:[]};chats.unshift(c);active=c.id;}
-  c.messages.push({role:'user',content:text});render();
-  let succeeded=false;
-  try{
-    const result=await api({action:'chat',messages:messageContext(c.messages),language,voice:fromVoice,webSearch,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
-    c.messages.push({role:'assistant',content:result.text,sources:result.sources||[]});persist();render();succeeded=true;
-    $('chat-status').textContent='Chats saved on this device. Claude API usage is billed separately.';
-    if($('speak').checked) speak(result.text,fromVoice);else setVoice('Ready to listen','Tap the microphone and speak.');
-  }catch(error){
-    c.messages.pop();if(!c.messages.length){chats=chats.filter(item=>item.id!==c.id);active=null;}
-    $('chat-status').textContent=error.message;$('input').value=text;render();voiceRun=false;
-    if(error.status===401)showLogin('Vercel session expired. Reload to authenticate.');
-  }finally{busy=false;$('send').disabled=false;$('mic').disabled=!SpeechRecognition;}
-  if(succeeded&&fromVoice&&voiceRun&&$('conversation').checked&&!speaking) scheduleListen();
-}
-$('chat-form').addEventListener('submit',e=>{e.preventDefault();send($('input').value);});
-$('input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send($('input').value);}});
-function stopVoice(){
-  voiceRun=false;clearTimeout(voiceTimer);if(rec){rec.onend=null;try{rec.abort();}catch{}rec=null;}
-  recording=false;speaking=false;$('mic').classList.remove('listening');$('mic').setAttribute('aria-pressed','false');$('mic').setAttribute('aria-label','Start voice input');
-  if('speechSynthesis' in window) speechSynthesis.cancel();
-  setVoice('Ready to listen','Tap the microphone and start speaking.');
-}
-function scheduleListen(){clearTimeout(voiceTimer);voiceTimer=setTimeout(()=>{if(voiceRun&&$('conversation').checked&&!busy&&!speaking&&!recording&&authenticated&&!document.hidden)listen();},500);}
-function speak(text,fromVoice){
-  if(!('speechSynthesis' in window)){if(fromVoice) voiceRun=false;return;}
-  const lang=$('language').value;
-  let chosen=availableVoices().find(v=>v.voiceURI===$('voice-choice').value)||availableVoices()[0];
-  if(!chosen){voiceRun=false;setVoice('Matching voice not installed','Your reply is shown as text. Install a Marathi or Hindi device voice, or choose another supported language.');return;}
-  const cleaned=text.replace(/https?:\/\/\S+/g,'').replace(/[`*_#]/g,'').slice(0,12000);
-  if(!cleaned.trim())return;
-  const utterance=new SpeechSynthesisUtterance(cleaned);utterance.lang=chosen.lang;utterance.voice=chosen;utterance.rate=.93;utterance.pitch=.9;
-  speaking=true;setVoice('Speaking','Tap the microphone to stop.');
-  const end=()=>{speaking=false;setVoice('Ready to listen','Tap the microphone and start speaking.');if(fromVoice&&voiceRun&&$('conversation').checked)scheduleListen();};
-  utterance.onend=end;utterance.onerror=()=>{voiceRun=false;speaking=false;setVoice('Voice playback unavailable','Read the reply, or try another system voice.');};
-  speechSynthesis.speak(utterance);
-}
-function listen(){
-  if(!SpeechRecognition||busy||recording||speaking||!authenticated)return;
-  voiceRun=true; let finalText='',failed=false;
-  const R=new SpeechRecognition();rec=R;R.lang=$('language').value;R.continuous=false;R.interimResults=true;
-  R.onstart=()=>{recording=true;$('mic').classList.add('listening');$('mic').setAttribute('aria-pressed','true');$('mic').setAttribute('aria-label','Stop voice input');setVoice($('language').value==='mr-IN'?'ऐकत आहे…':$('language').value==='hi-IN'?'सुन रहा हूँ…':'Listening…',$('language').value==='mr-IN'?'आता बोला.':'Speak now.');};
-  R.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const v=e.results[i][0].transcript;if(e.results[i].isFinal)finalText+=v+' ';else interim+=v;}$('input').value=(finalText+interim).trim();};
-  R.onerror=e=>{failed=true;voiceRun=false;setVoice('Could not listen',e.error==='not-allowed'?'Allow microphone access in your browser.':'Speech recognition: '+e.error);};
-  R.onend=()=>{rec=null;recording=false;$('mic').classList.remove('listening');$('mic').setAttribute('aria-pressed','false');$('mic').setAttribute('aria-label','Start voice input');if(finalText.trim()&&!failed){setVoice('Processing','Sending your voice command to Claude.');send(finalText,true);}else if(!failed){voiceRun=false;setVoice('Ready to listen','Tap to speak again.');}};
-  try{R.start();}catch{rec=null;voiceRun=false;setVoice('Voice unavailable','Tap again or check browser support.');}
-}
-$('mic').addEventListener('click',()=>{if(recording||rec){try{rec.stop();}catch{};voiceRun=false;return;}if(speaking){stopVoice();return;}listen();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice();});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 init();
