@@ -14,11 +14,11 @@ Do not put secrets in GitHub or browser code. The backend refuses to operate unl
 
 ## Use
 
-Open the HTTPS URL on Android Chrome or Windows Chrome/Edge, sign in to Vercel if prompted, choose Marathi/Hindi/English and tap the microphone. The final recognized phrase is submitted automatically. Speak replies uses the device voice. Conversation mode attempts to resume listening after a response, while the page is visible; browser support and voice availability vary. Audio recognition may be provided by the browser vendor. No always-listening wake word or background access.
+Open the HTTPS URL on Android Chrome or Windows Chrome/Edge, sign in to Vercel if prompted, choose Marathi/Hindi/English and tap the microphone. The final recognized phrase is submitted automatically. Speak replies uses a matching device voice. Select and test a voice; if Marathi is unavailable, an explicitly labeled Hindi fallback may be selected. No English voice is silently substituted for Marathi. The selected speech language also sets the default response language sent to Claude. Conversation mode attempts to resume listening after a response, while the page is visible; browser support and voice availability vary. Audio recognition may be provided by the browser vendor. No always-listening wake word or background access.
 
 Chat history is saved in localStorage on the current browser only, not synced across devices. Do not use on shared computers: Vercel sign-out does not wipe stored conversations. Use browser site-data controls to clear it. Claude receives chat context and API usage is billed separately from Claude Pro.
 
-Install from the browser's Add to Home Screen / Install App menu if supported. A network connection is required for chat. No ERP, email, desktop control or background tasks are connected in this version.
+Install from the browser's Add to Home Screen / Install App menu if supported. A network connection is required for chat. Optional Web search is per-turn, disabled by default, and may incur additional Anthropic charges; it uses at most three search calls and returns clickable source links if the workspace supports it. No ERP, email, desktop control or background tasks are connected in this version.
 
 ## Development
 

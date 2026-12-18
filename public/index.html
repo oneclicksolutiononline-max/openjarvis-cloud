@@ -23,11 +23,12 @@
   <section class="workspace">
     <header class="topbar"><button id="menu" class="plain menu-button" aria-label="Show conversations" aria-expanded="false">☰</button><div><strong>Personal assistant</strong><span class="model" id="model"></span></div><span id="connection" class="connection">Connecting…</span></header>
     <div id="messages" class="messages" role="log" aria-live="polite">
-      <div id="welcome" class="welcome"><div class="voice-logo"><span>J</span></div><h1>How can I help?</h1><p>Speak naturally, in your own language.</p></div>
+      <div id="welcome" class="welcome"><div class="voice-logo"><span>J</span></div><h1 id="welcome-title">काय मदत करू, सर?</h1><p id="welcome-detail">माइकवर क्लिक करा आणि बोला.</p></div>
     </div>
     <div class="composer">
       <div class="voice-panel"><div class="voice-text"><strong id="voice-status">Ready to listen</strong><p id="voice-detail">Tap the microphone and start speaking.</p></div><button id="mic" class="mic" aria-label="Start voice input" aria-pressed="false" type="button"><span class="microphone"></span></button></div>
-      <div class="controls"><label for="language">Voice language</label><select id="language"><option value="mr-IN">मराठी</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option></select><label class="switch"><input type="checkbox" id="speak" checked> Speak replies</label><label class="switch"><input type="checkbox" id="conversation"> Conversation mode</label></div>
+      <div class="controls"><label for="language">Voice language</label><select id="language"><option value="mr-IN">मराठी</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option></select><label class="switch"><input type="checkbox" id="speak" checked> Speak replies</label><label class="switch"><input type="checkbox" id="conversation"> Conversation mode</label><label class="switch"><input type="checkbox" id="web-search"> Web search <span class="fee">(extra API charges)</span></label></div>
+      <div class="voice-options"><label for="voice-choice">Reply voice</label><select id="voice-choice" aria-label="Reply voice"><option>Detecting voices…</option></select><button type="button" id="test-voice" class="plain">Test voice</button><span id="voice-availability" class="voice-availability" role="status"></span></div>
       <form id="chat-form" class="text-composer"><textarea id="input" rows="1" maxlength="16000" aria-label="Message" placeholder="Or type a message…"></textarea><button type="submit" id="send" class="primary">Send</button></form>
       <p class="note" id="chat-status" role="status">Voice depends on browser support. Chats are saved on this device.</p>
     </div>
