@@ -41,7 +41,7 @@ export default async function handler(req, res) {
       const alive = await store.touchDevice(device.id).catch(() => []);
       if (!alive.length) { sse.send({ type: 'revoked' }); return finish(); }
       sse.send({ type: 'ping' }); deliver(); // also a safety net for a missed notification
-    }, Number(body.beatMs) > 200 ? Number(body.beatMs) : 20000);
+    }, Number(body.beatMs) >= 2000 ? Number(body.beatMs) : 20000);
     const timer = setTimeout(finish, life);
     res.on?.('close', finish);
     await done;

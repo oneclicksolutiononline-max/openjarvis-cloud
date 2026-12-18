@@ -9,7 +9,11 @@ import { integrationStatus, onlineAgent } from '../lib/tools.js';
 export default async function handler(req, res) {
   const cfg = config();
   let store;
-  try { store = await getStore(); } catch (error) { return json(res, 503, { error: error.code === 'NO_DATABASE' ? 'Owner setup required: DATABASE_URL is not configured.' : 'Database unavailable.', setup: 'database' }); }
+  try { store = await getStore(); } catch (error) {
+    // Any database failure sends the app to the classic interface instead of a dead end.
+    console.error('JARVIS database unavailable:', error.code || '', String(error.message || error).slice(0, 300));
+    return json(res, 503, { error: error.code === 'NO_DATABASE' ? 'Owner setup required: DATABASE_URL is not configured.' : 'The JARVIS database could not be reached. Check DATABASE_URL.', setup: 'database' });
+  }
 
   if (req.method === 'GET') {
     const who = await identify(req, store);
@@ -20,9 +24,9 @@ export default async function handler(req, res) {
     return json(res, 200, {
       authenticated: true, device: { id: who.id, name: who.name, via: who.via },
       apiReady: !!cfg.anthropicKey, models: cfg.models, ownerName: cfg.ownerName || null,
-      integrations: integrationStatus(cfg), agent: agent ? { id: agent.id, name: agent.name } : null,
+      integrations: integrationStatus(cfg, { google: !!(await store.getState('google')), disabled: (await store.getState('settings'))?.disabled || [] }), reminders: await store.dueReminders(), agent: agent ? { id: agent.id, name: agent.name } : null,
       halted: !!(await store.getState('halt'))?.on,
-      settings: { webSearch: (await store.getState('settings'))?.webSearch !== false },
+      settings: { webSearch: (await store.getState('settings'))?.webSearch !== false && !((await store.getState('settings'))?.disabled || []).includes('web') },
       voice: { provider: cfg.eleven.key && voiceFor('mr', cfg.eleven.voices) ? 'elevenlabs' : 'device', languages: Object.keys(cfg.eleven.voices).filter((k) => cfg.eleven.voices[k]), ttsLeft: Math.max(0, cfg.limits.ttsMonthlyChars - budget.monthTtsChars) },
       budget: { dayUsd: budget.dayUsd, monthUsd: budget.monthUsd, dailyLimit: budget.limits.dailyUsd, monthlyLimit: budget.limits.monthlyUsd, blocked: budget.blocked, economy: budget.economy, searches: budget.monthSearches }
     });
@@ -56,8 +60,21 @@ export default async function handler(req, res) {
     await store.log('pairing', `Created a ${role} pairing code`, { risk: 'notify', deviceId: who.id });
     return json(res, 200, { code, role, expiresInSeconds: 300 });
   }
+  if (body.action === 'settings' && typeof body.integration === 'string' && typeof body.enabled === 'boolean') {
+    const known = integrationStatus(cfg).filter((i) => !i.fixed).map((i) => i.id);
+    if (!known.includes(body.integration)) return json(res, 400, { error: 'Unknown integration' });
+    const current = (await store.getState('settings')) || {};
+    const disabled = new Set(current.disabled || []);
+    body.enabled ? disabled.delete(body.integration) : disabled.add(body.integration);
+    const settings = { ...current, disabled: [...disabled], ...(body.integration === 'web' ? { webSearch: body.enabled } : {}) };
+    await store.setState('settings', settings);
+    await store.log('settings', `${body.integration} switched ${body.enabled ? 'ON' : 'OFF'}`, { risk: 'notify', deviceId: who.id });
+    return json(res, 200, { settings });
+  }
+  if (body.action === 'reminder-delivered' && typeof body.id === 'string') { return json(res, 200, { delivered: await store.setReminder(body.id, 'delivered') }); }
   if (body.action === 'settings' && typeof body.webSearch === 'boolean') {
-    const settings = { ...((await store.getState('settings')) || {}), webSearch: body.webSearch };
+    const before = (await store.getState('settings')) || {};
+    const settings = { ...before, webSearch: body.webSearch, disabled: (before.disabled || []).filter((d) => d !== 'web').concat(body.webSearch ? [] : ['web']) };
     await store.setState('settings', settings);
     await store.log('settings', 'Automatic web search switched ' + (body.webSearch ? 'ON' : 'OFF'), { risk: 'notify', deviceId: who.id });
     return json(res, 200, { settings });
