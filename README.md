@@ -22,7 +22,7 @@ agent on the Windows laptop carries out approved actions.
 ## Run locally
 
     npm install
-    npm test                                     # 25 tests
+    npm test                                     # 29 tests
     JARVIS_MOCK=1 JARVIS_AUTH_MODE=dev npm run dev   # interface with a scripted fake Claude
 
 The previous interface is kept at `/classic.html` and the previous endpoint `/api/jarvis` is untouched.

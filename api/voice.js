@@ -4,7 +4,7 @@
 import { getStore } from '../lib/store.js';
 import { json, readJson } from '../lib/http.js';
 import { requireOwner } from '../lib/auth.js';
-import { config } from '../lib/config.js';
+import { config, voiceFor } from '../lib/config.js';
 
 const EL = 'https://api.elevenlabs.io/v1';
 
@@ -32,10 +32,12 @@ export default async function handler(req, res) {
   if (body.action === 'tts') {
     const text = speakable(body.text);
     if (!text) return json(res, 400, { error: 'Nothing to say' });
-    if (!cfg.eleven.voiceId) return json(res, 409, { error: 'No voice selected.', fallback: 'device' });
+    const lang = ['mr', 'hi', 'en'].includes(body.lang) ? body.lang : 'mr';
+    const voiceId = voiceFor(lang, cfg.eleven.voices);
+    if (!voiceId) return json(res, 409, { error: 'No voice selected.', fallback: 'device' });
     const totals = await store.usageTotals();
     if (totals.monthTtsChars + text.length > cfg.limits.ttsMonthlyChars) return json(res, 402, { error: 'Monthly premium-voice allowance used; switching to the device voice.', fallback: 'device' });
-    const upstream = await fetch(`${EL}/text-to-speech/${encodeURIComponent(cfg.eleven.voiceId)}/stream?output_format=mp3_22050_32`, {
+    const upstream = await fetch(`${EL}/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=mp3_22050_32`, {
       method: 'POST',
       headers: { 'xi-api-key': cfg.eleven.key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, model_id: cfg.eleven.ttsModel, ...(typeof body.prev === 'string' ? { previous_text: body.prev.slice(-300) } : {}) }),
@@ -45,6 +47,7 @@ export default async function handler(req, res) {
     await store.addUsage('elevenlabs-tts', { ttsChars: text.length });
     res.statusCode = 200;
     res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('X-Jarvis-Voice-Lang', cfg.eleven.voices[lang] ? lang : 'mr');
     res.setHeader('Cache-Control', 'no-store');
     for await (const chunk of upstream.body) res.write(chunk);
     return res.end();

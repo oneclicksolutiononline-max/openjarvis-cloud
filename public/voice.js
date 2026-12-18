@@ -170,8 +170,8 @@ export function createVoice({ api, premium, events }) {
       u.onend = u.onerror = () => resolve(); speechSynthesis.speak(u);
     });
   }
-  async function fetchPremium(text, prev) {
-    const r = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ action: 'tts', text, prev }) });
+  async function fetchPremium(text, prev, lang) {
+    const r = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ action: 'tts', text, prev, lang }) });
     if (!r.ok) { const info = await r.json().catch(() => ({})); throw new Error(info.error || 'Premium voice unavailable.'); }
     return URL.createObjectURL(await r.blob());
   }
@@ -188,7 +188,7 @@ export function createVoice({ api, premium, events }) {
       const item = queue.shift();
       if (!speaking) { speaking = true; events.speaking(true); }
       if (ttsProvider === 'elevenlabs') {
-        try { const url = await (item.audio || fetchPremium(item.text, item.prev)); if (queue[0] && !queue[0].audio) queue[0].audio = fetchPremium(queue[0].text, queue[0].prev).catch(() => null); if (mine !== generation) return; if (url) await playUrl(url); else throw new Error('Premium voice unavailable.'); }
+        try { const url = await (item.audio || fetchPremium(item.text, item.prev, item.lang)); if (queue[0] && !queue[0].audio) queue[0].audio = fetchPremium(queue[0].text, queue[0].prev, queue[0].lang).catch(() => null); if (mine !== generation) return; if (url) await playUrl(url); else throw new Error('Premium voice unavailable.'); }
         catch (error) { ttsProvider = 'device'; events.notice(error.message + ' Continuing with the device voice.'); if (mine === generation) await speakDevice(item.text, item.lang); }
       } else await speakDevice(item.text, item.lang);
     }

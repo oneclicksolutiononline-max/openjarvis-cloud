@@ -2,7 +2,7 @@
 import { getStore } from '../lib/store.js';
 import { json, readJson, query } from '../lib/http.js';
 import { identify, requireOwner, deviceCookie, setupCodeMatches } from '../lib/auth.js';
-import { config } from '../lib/config.js';
+import { config, voiceFor } from '../lib/config.js';
 import { budgetStatus } from '../lib/budget.js';
 import { integrationStatus, onlineAgent } from '../lib/tools.js';
 
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
       integrations: integrationStatus(cfg), agent: agent ? { id: agent.id, name: agent.name } : null,
       halted: !!(await store.getState('halt'))?.on,
       settings: { webSearch: (await store.getState('settings'))?.webSearch !== false },
-      voice: { provider: cfg.eleven.key && cfg.eleven.voiceId ? 'elevenlabs' : 'device', ttsLeft: Math.max(0, cfg.limits.ttsMonthlyChars - budget.monthTtsChars) },
+      voice: { provider: cfg.eleven.key && voiceFor('mr', cfg.eleven.voices) ? 'elevenlabs' : 'device', languages: Object.keys(cfg.eleven.voices).filter((k) => cfg.eleven.voices[k]), ttsLeft: Math.max(0, cfg.limits.ttsMonthlyChars - budget.monthTtsChars) },
       budget: { dayUsd: budget.dayUsd, monthUsd: budget.monthUsd, dailyLimit: budget.limits.dailyUsd, monthlyLimit: budget.limits.monthlyUsd, blocked: budget.blocked, economy: budget.economy, searches: budget.monthSearches }
     });
   }
